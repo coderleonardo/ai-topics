@@ -60,7 +60,7 @@ The training set is built on Dec 1. The training rows (the "entity dataframe" or
 | t2 | 42 | Nov 10, 09:30 | 900 | 1 |
 | t3 | 42 | Nov 13, 12:00 | 35 | 0 |
 
-The offline store holds the snapshots of `customer_txn_stats` (one per day at midnight, TTL = 2 days). The snapshots for Nov 12 and Nov 13 are missing because the pipeline failed on those days.
+The offline store holds the snapshots of `customer_txn_stats` (one per day at midnight, TTL = 2 days; how this table is built and where the TTL is declared is shown step by step in [docs/03 §5](03-data-model.md#step-by-step-building-a-feature-table-with-a-ttl)). The snapshots for Nov 12 and Nov 13 are missing because the pipeline failed on those days.
 
 | customer_id | event_timestamp (valid from) | amount_avg_30d | what it summarizes |
 |---|---|---|---|

@@ -115,7 +115,109 @@ How old a value may be before it is treated as missing.
 
 Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so one missed run does not blank out every feature, but a dead pipeline is noticed quickly.
 
-### Example: two features, two TTLs
+The TTL is not stored in the feature table. The table only needs a correct timestamp on every row. The TTL is declared in the definition that reads the table: the feature view in Feast, the `FeatureLookup` on Databricks.
+
+### Step by step: building a feature table with a TTL
+
+The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42 (the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example)). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
+
+| | Event time | Snapshot time |
+|---|---|---|
+| Belongs to | a raw transaction | a feature row |
+| Means | when the purchase happened | the moment the feature value becomes valid ("valid from") |
+| Example | t2 happened on Nov 10 at 09:30 | the Nov 10 snapshot is valid from Nov 10 at 00:00 |
+| Used for | deciding which transactions fall inside a window | the point-in-time join and the TTL check |
+
+Step 1. Start from the raw events. Each transaction has its own event time:
+
+| transaction_id | customer_id | event_timestamp (event time) | amount |
+|---|---|---|---|
+| (9 earlier purchases) | 42 | Oct 12 to Nov 8 | 350 in total |
+| t1 | 42 | Nov 9, 15:00 | 50 |
+| t2 | 42 | Nov 10, 09:30 | 900 |
+
+Step 2. Choose the snapshot schedule and the window edges. Here: one snapshot per day at 00:00 UTC. The snapshot of day D summarizes the transactions whose event time is in `[D - 30 days, D)`, strictly before midnight. So the Nov 10 snapshot sees t1 but not t2, and the Nov 11 snapshot sees both.
+
+```mermaid
+gantt
+    title Snapshot of Nov 10 for customer 42
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %b %d
+    section Window
+    transactions summarized, Oct 11 to Nov 10 00h00 :done, w, 2026-10-11 00:00, 2026-11-10 00:00
+    section Snapshot time
+    event_timestamp of the feature row, Nov 10 00h00 :milestone, m, 2026-11-10 00:00, 0d
+    section TTL
+    value usable until Nov 12 00h00 (TTL 2 days) :active, t, 2026-11-10 00:00, 2026-11-12 00:00
+```
+
+Step 3. Compute the feature rows. The pipeline (`local/pipelines/build_features.py`, simplified) groups the raw transactions by customer and snapshot, filters them by event time, and stamps each row with the snapshot time:
+
+```sql
+SELECT g.customer_id,
+       g.snapshot_ts      AS event_timestamp,     -- snapshot time, NOT a transaction time
+       avg(t.amount)      AS amount_avg_30d,
+       now()              AS created_timestamp    -- when the job wrote the row
+FROM grid g                                        -- one row per customer and snapshot day
+LEFT JOIN transactions t
+  ON  t.customer_id = g.customer_id
+  AND t.event_timestamp >= g.snapshot_ts - INTERVAL 30 DAY
+  AND t.event_timestamp <  g.snapshot_ts           -- event time strictly before the snapshot
+GROUP BY g.customer_id, g.snapshot_ts
+```
+
+The resulting feature table. The job ran a few minutes after midnight each day, which is why `created_timestamp` differs from `event_timestamp`:
+
+| customer_id | event_timestamp (snapshot time) | amount_avg_30d | created_timestamp |
+|---|---|---|---|
+| 42 | Nov 10, 00:00 | 40.00 | Nov 10, 00:06 |
+| 42 | Nov 11, 00:00 | 118.18 | Nov 11, 00:05 |
+
+If the job had run late, at 03:00, the rows would still be stamped 00:00: the value describes the data before midnight, regardless of when it was computed. Stamping the run time instead would make the value look fresher than it is.
+
+Step 4. Declare the TTL where the table is read.
+
+Feast (`local/feature_repo/data_sources.py` and `features.py`): the source says which column is the snapshot time, and the feature view carries the TTL.
+
+```python
+customer_txn_stats_source = FileSource(
+    path="data/features/customer_txn_stats.parquet",
+    timestamp_field="event_timestamp",            # snapshot time of each row
+    created_timestamp_column="created_timestamp", # tie-break if a row is rewritten
+)
+
+customer_txn_stats_fv = FeatureView(
+    name="customer_txn_stats",
+    entities=[customer],
+    ttl=timedelta(days=2),                        # a row is usable for 2 days after its snapshot time
+    source=customer_txn_stats_source,
+    ...
+)
+```
+
+Databricks (notebooks 02 and 05): the table declares the key and the time column, and the TTL is given per lookup when building a training set.
+
+```python
+fe.create_table(
+    name="fraud_fs.feature_store.customer_txn_stats",
+    primary_keys=["customer_id", "event_timestamp"],
+    timeseries_columns="event_timestamp",         # snapshot time; no TTL here
+    df=features_df,
+)
+
+FeatureLookup(
+    table_name="fraud_fs.feature_store.customer_txn_stats",
+    lookup_key="customer_id",
+    timestamp_lookup_key="event_timestamp",       # the transaction's event time in the training rows
+    lookback_window=timedelta(days=2),            # the TTL, applied in training
+)
+```
+
+Note that in the `FeatureLookup` the two times meet: `timestamp_lookup_key` is the event time of each training row (the transaction), and it is compared with the snapshot time of the feature rows, within the `lookback_window`. On Databricks the `lookback_window` is applied offline only (see notebook 05), so the online path needs its own staleness check.
+
+Step 5. Read with the TTL. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL`. For t2 (Nov 10, 09:30) that is the Nov 10 snapshot (9.5 hours old, within 2 days): 40.00. The next example shows what happens as the snapshot ages.
+
+### Example: reading with two TTLs
 
 The fraud model reads features with very different lifetimes. The rule is the same for both: compute the age of the latest value (`request time - event_timestamp`). If the age is within the TTL, use the value. Otherwise treat it as missing.
 

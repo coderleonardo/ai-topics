@@ -1,0 +1,14 @@
+# Versions tested on 2026-12-01 with Python 3.11
+feast[redis]==0.68.0
+duckdb==2.0.1
+pandas==2.3.3
+pyarrow==26.0.1
+numpy==2.4.6
+scikit-learn==1.9.1
+mlflow==3.18.0
+prefect==3.9.5
+evidently==0.7.23
+fastapi==0.150.0
+uvicorn==0.55.0
+httpx==0.29.0
+pytest==9.2.0

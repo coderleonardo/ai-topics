@@ -1,0 +1,52 @@
+# Local feature store platform
+#   redis    -> Feast online store                       localhost:6379
+#   mlflow   -> experiment tracking + model registry     http://localhost:5000
+#   prefect  -> orchestration UI/API                     http://localhost:4200
+#   api      -> fraud scoring service (profile "serving") http://localhost:8000
+#
+#   docker compose up -d                       # redis, mlflow, prefect
+#   docker compose --profile serving up -d api # after `make train materialize`
+
+services:
+  redis:
+    image: redis:7.4-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  mlflow:
+    build: .
+    image: feature-store-local:latest
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --allowed-hosts "localhost:5000,127.0.0.1:5000,mlflow:5000"
+    ports: ["5000:5000"]
+    volumes: ["mlflow-data:/mlflow"]
+
+  prefect:
+    image: feature-store-local:latest
+    command: prefect server start --host 0.0.0.0
+    ports: ["4200:4200"]
+    depends_on: [mlflow]   # ensures the shared image is built first
+
+  api:
+    profiles: ["serving"]
+    image: feature-store-local:latest
+    environment:
+      FEAST_REPO_PATH: /app/feature_repo
+      FEAST_FS_YAML: /app/feature_repo/feature_store.docker.yaml
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_URI: models:/fraud_model@champion
+    volumes:
+      - ./data:/app/data          # registry.db + served feature logs
+    ports: ["8000:8000"]
+    depends_on:
+      redis: {condition: service_healthy}
+      mlflow: {condition: service_started}
+
+volumes:
+  mlflow-data:

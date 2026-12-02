@@ -1,0 +1,14 @@
+# Feast configuration: local development (host machine, Redis from docker-compose)
+# Components:
+#   registry      -> SQLite-backed file registry (the Registry component)
+#   offline_store -> Parquet files read by Feast's file offline store (history, PIT joins)
+#   online_store  -> Redis (latest values, ms lookups)
+project: fraud_detection
+provider: local
+registry: ../data/registry.db
+offline_store:
+  type: file
+online_store:
+  type: redis
+  connection_string: "localhost:6379"
+entity_key_serialization_version: 3

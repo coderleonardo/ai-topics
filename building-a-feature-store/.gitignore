@@ -1,0 +1,20 @@
+# Source article saved from the web (reference only, not redistributed)
+what-is-a-feature-store.html
+what-is-a-feature-store_files/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Local implementation: generated artifacts
+local/data/
+local/reports/
+local/mlflow.db
+local/mlruns/
+local/mlartifacts/
+
+# Databricks
+.databricks/

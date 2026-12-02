@@ -1,0 +1,11 @@
+# Feast configuration used inside docker-compose (the `api` container).
+# Same registry, but Redis is reached through the compose service name.
+project: fraud_detection
+provider: local
+registry: ../data/registry.db
+offline_store:
+  type: file
+online_store:
+  type: redis
+  connection_string: "redis:6379"
+entity_key_serialization_version: 3

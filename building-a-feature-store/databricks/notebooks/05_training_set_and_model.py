@@ -6,8 +6,8 @@
 # MAGIC train the fraud model, and log it with `fe.log_model` so it carries its feature metadata.
 # MAGIC
 # MAGIC Concepts
-# MAGIC - `FeatureLookup(table_name, lookup_key, timestamp_lookup_key, lookback_window)` is an **as-of
-# MAGIC   join**: for each label row, take the latest feature row with `event_timestamp ≤` the row's
+# MAGIC - `FeatureLookup(table_name, lookup_key, timestamp_lookup_key, lookback_window)` is an as-of
+# MAGIC   join: for each label row, take the latest feature row with `event_timestamp ≤` the row's
 # MAGIC   timestamp, ignoring rows older than `lookback_window` (= the TTL in our framework).
 # MAGIC - `FeatureFunction(udf_name, input_bindings, output_name)` runs the on-demand UDF on the joined row.
 # MAGIC - `fe.log_model(..., training_set=...)` packages the lookups and functions with the model. At

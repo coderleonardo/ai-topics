@@ -117,10 +117,35 @@ Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so on
 
 ## 6. Feature service / feature spec
 
-A named list of features a model consumes. It:
-- decouples models from physical tables,
-- gives lineage (model → features → sources),
-- is versioned (`fraud_model_v1`, `fraud_model_v2`).
+A feature service is a named, versioned list of the features one model consumes. It does not compute or store anything. It is a contract: "this model uses exactly these features, from these feature views". Training and serving both ask for features by that name.
+
+The problem it solves: without it, the training script and the scoring API each keep their own list of feature names. When someone adds a feature to one list and forgets the other, the model receives columns it was not trained on, or misses some it expects. This is one of the most common causes of training-serving skew. With a feature service the list exists once, in the registry.
+
+```mermaid
+flowchart LR
+    REG[(Registry)] -->|defines| FS[[feature service<br/>fraud_model_v1]]
+    FS --> TR["Training<br/>get_historical_features<br/>point-in-time join, offline store"]
+    FS --> SV["Serving<br/>get_online_features<br/>latest values, online store"]
+    TR --> M[Model v1]
+    SV -->|same features| M
+```
+
+What it does:
+- Decouples the model from physical tables. The model asks for `fraud_model_v1`, not for files, tables or keys.
+- Mixes feature kinds behind one name. Batch and streaming views are read from storage (offline for training, online for serving). On-demand views are computed from the request data and the stored features they depend on. The caller receives one flat set of features either way.
+- Gives lineage: model → feature service → feature views → sources.
+
+What it does not do:
+- It does not guarantee column order or a null policy. The model expects a fixed column order and consistent handling of missing values, so keep that in one shared function used by both training and serving (`local/common/model_features.py` in the template).
+- It does not, by itself, enforce TTL on online reads in every tool. Feast, for example, returns the last value even when it is older than the view's TTL, so the serving layer must check it (`FeatureFetcher` in `local/serving/app.py`).
+
+Versioning: treat a feature service as immutable once a model is trained on it. To add, remove or change a feature, create a new service (`fraud_model_v2`), train a new model on it, and keep v1 until the old model is retired. Record the service name with the model (an MLflow tag in the template) and return it in every prediction, so any score can be traced to the exact feature set.
+
+Databricks has no object called a feature service. The same idea is split in two:
+- Model Serving: `fe.log_model(..., training_set=...)` saves the feature lookups and functions used in training inside the model. The endpoint then fetches exactly those features automatically, so the model carries its own feature list.
+- Feature Serving (features without a model): `fe.create_feature_spec(name=..., features=[...])` creates a named, governed list in Unity Catalog. This is the closest equivalent to a Feast feature service.
+
+The fraud example's service, with its 16 features, is described in [docs/12 §5](12-use-case-fraud.md#5-feature-service).
 
 ## 7. Naming conventions (adopt them as part of the framework)
 
@@ -139,5 +164,6 @@ Required metadata per feature view: `owner`, `description`, `tags: {team, domain
 - [ ] Each feature view has entity, source, timestamp, TTL, owner, description.
 - [ ] Event timestamps mean "valid as of", not "job ran at".
 - [ ] Naming convention adopted.
+- [ ] Each model reads its features through one versioned feature service (or feature spec), used by both training and serving.
 
 Next: [04. Transformations](04-transformations.md)

@@ -97,7 +97,7 @@ Explore the registry:
 make ui          # http://localhost:8888, browse entities, views, services, lineage
 ```
 
-All the ways to read the registry (UI, CLI, Python), side by side with Databricks, are in [docs/08 §6](../docs/08-registry-governance-lineage.md#6-how-to-access-the-registry).
+All the ways to read the registry (UI, CLI, Python), side by side with Databricks, are in [docs/08 §7](../docs/08-registry-governance-lineage.md#7-how-to-access-the-registry).
 
 ## Step 4: Point-in-time training set + model (Phase 6)
 

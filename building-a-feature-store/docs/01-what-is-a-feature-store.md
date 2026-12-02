@@ -22,7 +22,7 @@ When we say "feature" we mean the concept (`txn_count_24h`), not one value of it
 
 Operational ML (fraud, recommendations, pricing, personalization) makes predictions inside live applications. That brings data problems that ordinary analytics pipelines don't have:
 
-1. Accessing the right raw data: scattered across OLTP databases, event streams and the lake.
+1. Accessing the right raw data: scattered across OLTP databases, event streams and the lake. Check more in [OLTP vs. OLAP: choosing between transactional and analytical databases](https://www.databricks.com/br/blog/oltp-vs-olap-choosing-between-transactional-and-analytical-databases) (Databricks blog, Portuguese) and [Data Lake vs. Cloud Data Warehouse: A Practical Guide for Data Scientists](https://www.databricks.com/blog/data-lake-vs-cloud-data-warehouse) (Databricks blog).
 2. Building features from raw data: windows, aggregations and joins.
 3. Combining features into training data: without leaking the future.
 4. Calculating and serving features in production: within milliseconds.

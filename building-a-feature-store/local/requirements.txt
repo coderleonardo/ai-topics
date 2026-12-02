@@ -1,5 +1,5 @@
 # Versions tested on 2026-12-01 with Python 3.11
-feast[redis]==0.68.0
+feast[redis,grpcio]==0.68.0  # grpcio extra is required by `feast ui`
 duckdb==2.0.1
 pandas==2.3.3
 pyarrow==26.0.1

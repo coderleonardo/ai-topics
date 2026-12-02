@@ -102,7 +102,7 @@ For when each part of the fraud use case runs (per request, per event, daily), s
 | Materialization | `feast materialize(-incremental)` | `publish_table(publish_mode=TRIGGERED / CONTINUOUS / SNAPSHOT)` / `materialize_features` |
 | Online retrieval | `get_online_features` in FastAPI | automatic lookup in Model Serving / Feature Serving endpoint |
 | Model registry | MLflow (`fraud_model@champion`) | MLflow in UC (`catalog.schema.fraud_model@champion`) |
-| Registry / discovery | Feast registry + `feast ui` | Unity Catalog + Catalog Explorer / Features UI |
+| Registry / discovery | Feast registry + `feast ui` | Unity Catalog + Catalog Explorer / Features UI ([how to access](../docs/08-registry-governance-lineage.md#6-how-to-access-the-registry)) |
 | Orchestration | Prefect | Lakeflow Jobs (bundle) / Feature View triggers |
 | Monitoring | Evidently + freshness script | data profiling + inference tables + freshness notebook |
 
@@ -398,6 +398,8 @@ What the notebook does
 4. Simple PSI drift on `amount` (recent predictions vs. history).
 5. Lineage: UI path and a `system.access.table_lineage` query.
 6. Governance: example `GRANT`s and tags.
+
+To browse what you registered (Features page, Catalog Explorer, `fe.get_table` / `fe.list_features`, SQL), see [How to access the registry](../docs/08-registry-governance-lineage.md#6-how-to-access-the-registry).
 
 ---
 

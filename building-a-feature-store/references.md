@@ -4,6 +4,8 @@ The two main sources are the *What is a Feature Store?* article and the Databric
 
 ## Concepts
 - *What is a Feature Store?*, Mike Del Balso and Willem Pienaar (originally Tecton; Databricks blog, updated 2025-05-15): https://www.databricks.com/blog/what-is-a-feature-store. A local copy, `what-is-a-feature-store.html`, is git-ignored. Source of the five-component model used in `docs/`.
+- *Data Lake vs. Cloud Data Warehouse: A Practical Guide for Data Scientists*, Databricks Staff (Databricks blog): https://www.databricks.com/blog/data-lake-vs-cloud-data-warehouse. Data lake (schema-on-read), cloud data warehouse (schema-on-write) and lakehouse; cited in `docs/01`.
+- *OLTP vs. OLAP: Escolhendo entre bancos de dados transacionais e analíticos*, Equipe da Databricks (Databricks blog, Portuguese): https://www.databricks.com/br/blog/oltp-vs-olap-choosing-between-transactional-and-analytical-databases. Transactional (OLTP) vs. analytical (OLAP) databases; cited in `docs/01`.
 
 ## Databricks (read 2026-12-01)
 - Databricks Feature Store (overview): https://docs.databricks.com/aws/en/machine-learning/feature-store/

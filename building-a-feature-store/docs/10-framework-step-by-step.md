@@ -92,7 +92,7 @@ Goal: map each component to a technology.
 | Offline store | Where is history? | Parquet files | Delta tables in Unity Catalog |
 | Online store | Latency/QPS? | Redis | Lakebase online store |
 | Serving | Who calls? | FastAPI + Feast SDK | Model Serving / Feature Serving endpoint |
-| Registry | Catalog? | Feast SQLite registry + UI | Unity Catalog |
+| Registry | Catalog? | Feast file registry + UI | Unity Catalog |
 | Orchestration | Scheduler? | Prefect | Lakeflow Jobs / Feature View triggers |
 | Monitoring | Drift/quality? | Evidently | Lakehouse Monitoring / data profiling |
 | Model registry | Lineage? | MLflow | MLflow in UC |

@@ -28,6 +28,8 @@ Simplest choice: serverless notebooks + serverless jobs. Each notebook runs `%pi
 
 ## 3. Privileges
 
+The tutorial keeps everything (raw data, feature tables, functions, model, predictions) in one schema, `fraud_fs.feature_store`, so that `99_cleanup` can remove it with one `DROP SCHEMA`. In production, store features in shared domain schemas and models in use-case schemas instead, see [docs/08 §6](../docs/08-registry-governance-lineage.md#6-where-to-store-features-domain-not-model).
+
 Ask an admin for the following on the tutorial catalog (or create your own catalog):
 
 ```sql

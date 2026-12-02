@@ -1,6 +1,6 @@
 # 08. Registry, Governance and Lineage
 
-The feature registry is the central catalog of every feature definition and its metadata. It is the source of truth both for the system (what to compute, store and serve) and for people (what exists, who owns it, can I reuse it?).
+The feature registry is the central inventory of every feature definition and its metadata. It is the source of truth both for the system (what to compute, store and serve) and for people (what exists, who owns it, can I reuse it?). This page covers what it stores, how definitions reach it, versioning, lineage, governance, where to store features, and how to access it locally and on Databricks.
 
 ## 1. What the registry stores
 
@@ -50,7 +50,7 @@ flowchart LR
 
 - Additive changes (new feature in a view): safe, apply directly.
 - Breaking changes (semantics change, e.g. a 30d window becomes 28d): create a new feature or view name (`amount_avg_28d` or `customer_txn_stats_v2`). Never change the meaning of an existing name that models depend on.
-- Feature services are versioned per model version (`fraud_model_v1` → `fraud_model_v2`).
+- Feature services are versioned with the model (`fraud_model_v1` → `fraud_model_v2`), see [docs/03 §6](03-data-model.md#6-feature-service--feature-spec).
 - Deprecation: mark with a tag, wait until lineage shows no consumers, then delete.
 
 ## 4. Lineage
@@ -64,13 +64,9 @@ graph LR
     FV1 --> ODFV[txn_request_features]
     FV3 --> ODFV
     REQ[/request: amount, txn_country/] --> ODFV
-    FV1 --> FSV[fraud_model_v1]
-    FV2 --> FSV
-    FV3 --> FSV
-    FV4 --> FSV
-    ODFV --> FSV
-    FSV --> M1[[fraud_model v3]]
-    M1 --> EP((fraud-endpoint))
+    FV1 & FV2 & FV3 & FV4 & ODFV --> FSV[fraud_model_v1]
+    FSV --> M1[["fraud_model@champion"]]
+    M1 --> EP((fraud-model-endpoint))
 ```
 
 Lineage answers:
@@ -87,9 +83,50 @@ Lineage answers:
 | PII | Tag PII features, restrict access, and avoid raw PII as features (hash/bucket instead) |
 | Access control | Read vs. write permissions per domain (UC grants, IAM) |
 | Quality tiers | `tier: gold` features are monitored and SLA-backed, `bronze` are experimental |
-| Discovery | Searchable UI (Feast UI, Databricks Catalog Explorer) |
+| Layout | Features stored by domain and entity, not by model (see §6) |
+| Discovery | Searchable registry: UI, CLI/SQL and SDK (see §7) |
 
-## 6. How to access the registry
+## 6. Where to store features: domain, not model
+
+Even when a model drives which features get built (the usual workflow, see [docs/10](10-framework-step-by-step.md)), the features are stored by what they describe, not by the model that asked for them. `customer_txn_stats` describes customers' spending. Fraud uses it today, credit limits or churn may use it tomorrow, and the model that first needed it will be retrained, versioned and eventually retired. If the table lived in a fraud-specific namespace, the next team would either depend on another model's space or copy the table, and copies are how two definitions of "30-day average" start to disagree.
+
+The link between a model and its features is kept in metadata, not in storage location: the feature service in Feast, and the `fe.log_model` lineage plus the feature spec on Databricks.
+
+A common Unity Catalog layout:
+
+| Object | Organized by | Example |
+|---|---|---|
+| Environment | catalog | `dev`, `staging`, `prod` |
+| Feature tables | domain schema, shared | `prod.payments_features.customer_txn_stats`, `prod.payments_features.merchant_risk` |
+| On-demand functions | domain schema (reusable logic) | `prod.payments_features.amount_vs_avg_ratio` |
+| Model, feature spec, predictions | use-case schema | `prod.fraud.fraud_model`, `prod.fraud.fraud_features_spec`, `prod.fraud.fraud_predictions` |
+
+```mermaid
+flowchart LR
+    subgraph PF["prod.payments_features (shared, owned by the payments data team)"]
+        CTS[customer_txn_stats]
+        MR[merchant_risk]
+        FN[amount_vs_avg_ratio]
+    end
+    subgraph FR["prod.fraud (owned by the fraud team)"]
+        M[[fraud_model]]
+        SPEC[fraud_features_spec]
+    end
+    subgraph CR["prod.credit (another team)"]
+        M2[[credit_limit_model]]
+    end
+    PF -.->|"lineage (log_model)"| M
+    PF -.->|"listed in"| SPEC
+    CTS -.->|reused| M2
+```
+
+The same separation makes access control simple: consumers get `SELECT` on the shared domain schema, and each team owns its use-case schema. In Feast the equivalent is one project per domain or organization, holding many feature views, with one feature service per model.
+
+Exception: a feature that only makes sense for one model (an experimental feature, or a transformation tied to that model's encoding) can start in the model's schema. When a second consumer appears, promote it to the domain schema.
+
+With one team and one model, a single schema is simpler, as long as you plan the move before a second consumer arrives. This repository uses that simple case on purpose: everything lives in one schema (`fraud_fs.feature_store` on Databricks, one Feast project `fraud_detection` locally), so the tutorial can be removed with a single `DROP SCHEMA` in `99_cleanup`. In production, follow the layout above.
+
+## 7. How to access the registry
 
 The registry can be read in three ways: a UI to browse, a CLI or SQL to list and describe, and the Python SDK to use it from code. The table maps the common questions to both implementations. The sections after it give the details.
 
@@ -103,7 +140,7 @@ The registry can be read in three ways: a UI to browse, a CLI or SQL to list and
 | Lineage | lineage graph in the Feast UI | Lineage tab, `system.access.table_lineage` |
 | Who can read it | not enforced locally | `SHOW GRANTS ON TABLE ...` |
 
-### 6.1 Local: the Feast registry
+### 7.1 Local: the Feast registry
 
 `feast apply` writes every definition from `local/feature_repo/*.py` to `local/data/registry.db`. This is Feast's file registry: a single protobuf file, not a database. Never edit it by hand. Change the Python definitions and run `make apply` again. A file registry is enough for one developer. A team would switch to the SQL registry (`registry_type: sql`, backed by Postgres) so that several writers and the API share one registry.
 
@@ -147,7 +184,7 @@ print(fv.description, fv.materialization_intervals[-1])     # last materializati
 
 The governance tests in `local/tests/test_feature_definitions.py` use this same API to check that every feature view has an owner, a description and the required tags.
 
-### 6.2 Databricks: Unity Catalog as the registry
+### 7.2 Databricks: Unity Catalog as the registry
 
 On Databricks there is no separate registry. Feature tables, Feature Views, UC functions and models are Unity Catalog objects, so they are browsed, searched and secured like any other UC object.
 
@@ -202,7 +239,7 @@ FROM fraud_fs.information_schema.table_tags
 WHERE schema_name = 'feature_store';
 ```
 
-Lineage: open the model, a feature table or a function in Catalog Explorer, then Lineage and See lineage graph. `fe.log_model` records which feature tables and functions the model uses. `system.access.table_lineage` gives the same information as a table (query in notebook 10).
+Lineage is recorded by `fe.log_model`, which stores the feature tables and functions the model uses. Open any of them in Catalog Explorer, then Lineage and See lineage graph; notebook 10 queries the same data from `system.access.table_lineage`.
 
 Permissions needed to read the registry: `USE CATALOG` and `USE SCHEMA` always. `SELECT` reads a feature table's data. For Feature Views, `READ FEATURE` allows `get_feature`, `create_training_set` and `list_materialized_features`, but does not grant access to the data, which still needs `SELECT`. `MANAGE` is needed to delete or materialize a feature.
 
@@ -215,5 +252,6 @@ Verification status: the local commands were run against the tutorial's registry
 - [ ] Breaking changes create new names; deprecation process documented.
 - [ ] Lineage from source to model to endpoint is visible.
 - [ ] Access control and PII tagging in place.
+- [ ] Feature tables are stored by domain and entity; models link to them through a feature service or spec, not by location.
 
 Next: [09. Monitoring](09-monitoring.md)

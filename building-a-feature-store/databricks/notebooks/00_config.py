@@ -4,6 +4,8 @@
 # MAGIC
 # MAGIC Change `catalog` / `schema` with the widgets. Everything the tutorial creates lives under
 # MAGIC `<catalog>.<schema>`, so `99_cleanup` can remove it in one place.
+# MAGIC This single-schema layout is a tutorial convenience. In production, keep feature tables and
+# MAGIC functions in shared domain schemas and the model in a use-case schema (docs/08 §6).
 
 # COMMAND ----------
 

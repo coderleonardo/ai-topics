@@ -8,13 +8,15 @@ Source concepts: [*What is a Feature Store?*](https://www.databricks.com/blog/wh
 
 ## 1. What is a feature?
 
-A feature is an input signal for a predictive model. In credit-card fraud detection:
+A feature is an input signal for a predictive model: a measurable property of an entity (a customer, a product, a device) at a point in time. Examples from different use cases:
 
-| Feature (concept) | Example value | Why it helps |
-|---|---|---|
-| `is_foreign_txn` | `true` | Fraud often happens abroad |
-| `txn_count_24h` | `14` | Bursts of activity suggest a stolen card |
-| `amount_vs_avg_30d_ratio` | `8.3` | Unusually large purchase compared with the customer's habits |
+| Use case | Feature (concept) | Example value | Why it helps |
+|---|---|---|---|
+| Fraud detection (the running example) | `txn_count_24h` | `14` | Bursts of activity suggest a stolen card |
+| Fraud detection | `amount_vs_avg_30d_ratio` | `8.3` | Unusually large purchase compared with the customer's habits |
+| Recommendations | `user_clicks_category_7d` | `23` | Recent interest in a category |
+| Churn | `days_since_last_login` | `41` | Disengagement precedes cancellation |
+| Demand forecasting | `store_sales_avg_28d` | `1,250` | Recent baseline for the same store |
 
 When we say "feature" we mean the concept (`txn_count_24h`), not one value of it.
 
@@ -25,7 +27,7 @@ Operational ML (fraud, recommendations, pricing, personalization) makes predicti
 1. Accessing the right raw data: scattered across OLTP databases, event streams and the lake. Check more in [OLTP vs. OLAP: choosing between transactional and analytical databases](https://www.databricks.com/br/blog/oltp-vs-olap-choosing-between-transactional-and-analytical-databases) (Databricks blog, Portuguese) and [Data Lake vs. Cloud Data Warehouse: A Practical Guide for Data Scientists](https://www.databricks.com/blog/data-lake-vs-cloud-data-warehouse) (Databricks blog).
 2. Building features from raw data: windows, aggregations and joins.
 3. Combining features into training data: without leaking the future.
-4. Calculating and serving features in production: within milliseconds.
+4. Calculating and serving features in production: at the latency the use case needs (milliseconds for real-time decisions, minutes or hours for batch scoring).
 5. Monitoring features in production: freshness, quality, drift.
 
 ```mermaid
@@ -45,7 +47,7 @@ flowchart LR
 Symptoms:
 
 - Training-serving skew: the notebook and the production service compute "average amount" slightly differently (time zone, window edge, null handling). The model degrades quietly.
-- Data leakage: a training set joins the customer's *current* stats onto *past* transactions. Offline metrics look great and production metrics collapse.
+- Data leakage: a training set joins each entity's *current* values onto *past* events (for example, a customer's current stats onto last month's transactions). Offline metrics look great and production metrics collapse.
 - Duplication: every team rebuilds the same features, and nobody knows which one is correct.
 - Slow time to production: each new feature needs an engineering project.
 - No observability: nobody notices when an upstream table stops updating.

@@ -8,13 +8,15 @@ The same transaction is involved in two different moments, and this page is abou
 
 | | Inference (serving) | Training |
 |---|---|---|
-| When | the moment the transaction happens, e.g. Nov 10 at 09:30 | later, when we build the training set, e.g. Dec 1 |
+| When | the moment of the prediction, e.g. a transaction on Nov 10 at 09:30 | later, when we build the training set, e.g. Dec 1 |
 | Store read | online store: only the latest value per key | offline store: the full history of snapshots |
 | What the store holds | only values computed before that moment, because the future has not happened yet | every snapshot, including those computed after the transaction |
 | Label | unknown (that is what we predict) | known (`is_fraud`, after chargebacks) |
 | Risk | none for time travel: there is no future to read | reading values computed after the transaction (leakage) |
 
 At inference time leakage is impossible: the online store can only hold the past. At training time the offline store holds everything, so for each historical transaction we must pick the feature values exactly as they were at that transaction's timestamp. The goal of the point-in-time join is that every training row looks exactly like what the model saw, or would have seen, at inference.
+
+The table describes real-time inference, as in the fraud example. In batch scoring, inference reads the offline store as of the scoring time instead of the online store. The principle is the same: inference can only see values that existed at that time, and training rows must be built the same way.
 
 ## 2. The leakage trap
 
@@ -49,6 +51,29 @@ With the naive join the model learns "a high 30-day average means fraud". That p
 ## 3. The as-of join (training)
 
 The point-in-time join (also called as-of join) fixes this when the training set is built, with one rule. For each training row, take the most recent snapshot that already existed at the row's timestamp, and only if that snapshot is not older than the feature view's TTL. Formally: same key, the latest `feature_ts <= event_ts`, provided `feature_ts >= event_ts - ttl`. Otherwise the value is null.
+
+Which timestamp goes into the training rows? The prediction time: the moment the model would have made this prediction in production, which is when the online store would have been read. Each training row stands in for one past prediction, so it must use only what was known at that moment. The prediction moment is defined with the use case (framework Phase 1, see the use-case card in [docs/12](12-use-case-fraud.md#1-use-case-card-phase-1)), and the timestamp key follows from it:
+
+| Use case | Prediction moment | Timestamp key in the training rows | Not the key |
+|---|---|---|---|
+| Fraud (this example) | the transaction is authorized | the transaction's event time | the chargeback date |
+| Churn, scored weekly | every Monday, for every customer | that Monday's date | the date the customer cancelled |
+| Loan default | the application is decided | the application time | the default date, months later |
+
+In fraud the prediction time happens to equal the transaction time, which is why the example uses it. The label always arrives later, so never key on the label time: everything between the prediction and the label would leak into the features.
+
+Keying on the snapshot time is a special case of the same rule. It is correct when predictions are made on the snapshot schedule (batch scoring), and wrong when they are made between snapshots (real-time scoring):
+
+- Batch scoring (the churn row above): the model scores every customer at each snapshot, so the prediction time is the snapshot time. Training rows are `(customer, snapshot date)`, with features as of that snapshot and the label taken from a window after it (for example, "cancels in the next 30 days"). The join is an exact match on the snapshot date, with no as-of search.
+- Real-time scoring (this example): the prediction happens at the transaction, at any time of day. Keying the transaction on a snapshot time goes wrong in one of these ways:
+
+| What is done | What goes wrong |
+|---|---|
+| Key the transaction on the snapshot after it (end of day or next midnight) | that snapshot already includes the transaction and later ones: t2 would get 118.18, the leakage of §2 |
+| Key it on the snapshot before it (round the event time down to midnight) | correct for daily features (it is what the as-of join picks), but streaming features such as `txn_count_10m` change minute by minute and a daily key cannot show what the online store held at 09:30 |
+| Build one training row per customer per day, then serve per transaction | the model learns the end-of-day state of a customer but is used at arbitrary moments, so training and inference describe different situations |
+
+To choose, ask when the model scores in production: on a schedule, key on the snapshot time; when an event happens, key on the event time and let the as-of join pick the latest snapshot before it. In this example both times are present: the feature tables are keyed by snapshot time, the training rows by transaction time, and the as-of join connects them.
 
 ### Worked example
 

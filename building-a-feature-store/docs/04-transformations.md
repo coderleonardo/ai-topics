@@ -60,11 +60,13 @@ gantt
 | Rolling / continuous | exactly the last N units before each request | exact | most expensive (needs event-level state or tiling) |
 | Lifetime | from the beginning | n/a | cheap with incremental state |
 
-Framework recommendation: daily sliding snapshots for long windows (7d, 30d) and streaming rolling for short windows (10m, 1h).
+Framework recommendation: align the window type with how the model scores. For batch scoring, snapshots on the scoring schedule are enough. For real-time scoring, use daily sliding snapshots for long windows (7d, 30d), where a few hours of staleness barely changes the value, and streaming rolling windows only for short windows (10m, 1h), where it does.
 
 ## 3. Writing transformations that are leak-free
 
 Every aggregation must answer *"as of time T, using only data with event_time ≤ T (or < T)"*.
+
+Example (fraud use case):
 
 ```sql
 -- DuckDB / Spark SQL: daily snapshot of 30-day customer stats
@@ -82,7 +84,7 @@ GROUP BY 1, 2;
 ```
 
 ### Label-derived features need a delay
-`merchant_fraud_rate_30d` uses `is_fraud`. But fraud labels (chargebacks) arrive days or weeks later. Using labels that weren't known yet at time T is leakage.
+A feature computed from labels (a fraud rate, a conversion rate, a default rate, a return rate) can only use labels that were already known at time T. Labels usually arrive late, so shift the window back by the label latency. In the fraud example, `merchant_fraud_rate_30d` uses `is_fraud`, and chargebacks confirm fraud up to 7 days later:
 
 ```sql
 -- Only use labels at least 7 days old (assumed label latency)
@@ -92,7 +94,7 @@ AND t.event_timestamp >= s.snapshot_ts - INTERVAL 37 DAY
 
 ## 4. On-demand transformations
 
-Executed at request time with request data + stored features, and re-executed identically offline on historical inputs when building training data. That shared code path is what eliminates skew.
+Executed at request time with request data + stored features, and re-executed identically offline on historical inputs when building training data. That shared code path is what eliminates skew. Example (fraud use case):
 
 ```python
 def txn_request_features(inputs: pd.DataFrame) -> pd.DataFrame:

@@ -18,8 +18,8 @@ A modern feature store is a modular system with five components. Each one can be
 flowchart LR
     subgraph SRC["① Data sources"]
         STREAM[[Event stream<br/>Kafka / Kinesis]]
-        LAKE[(Data lake / warehouse<br/>transaction history)]
-        OLTP[(Operational DBs<br/>customers, merchants)]
+        LAKE[(Data lake / warehouse<br/>event history)]
+        OLTP[(Operational DBs<br/>current entity state)]
         REQ[/Request payload<br/>at inference time/]
     end
 
@@ -78,7 +78,7 @@ Everything upstream: operational databases (via CDC), lake/warehouse tables, eve
 ### Layer 2: Transformation
 Three computation modes ([04](04-transformations.md)):
 
-| Mode | Freshness | Computed when | Example |
+| Mode | Freshness | Computed when | Example (fraud use case) |
 |---|---|---|---|
 | Batch | hours/days | scheduled job | `amount_avg_30d` |
 | Streaming | seconds/minutes | on each event | `txn_count_10m` |
@@ -111,11 +111,13 @@ Checks freshness (is the pipeline running?), quality (nulls, ranges), drift (dis
 
 ## 3. System context (C4-style)
 
+The diagram shows the roles and systems around any feature store that serves real-time predictions. The business application is whatever needs the prediction; in the fraud example it is the payment system, which needs a fraud score in under 50 ms.
+
 ```mermaid
 flowchart TB
     DS(["Data scientist<br/>defines features, trains models"])
     DE(["Data/ML engineer<br/>operates pipelines & infra"])
-    APP(["Payment application<br/>needs a fraud score in &lt;50 ms"])
+    APP(["Business application<br/>needs a prediction within its latency budget"])
     FS["Feature store<br/>(transform · store · serve · registry · monitor)"]
     DATA[("Source systems<br/>DBs, lake, streams")]
     MR["Model registry<br/>(MLflow / UC)"]
@@ -126,10 +128,10 @@ flowchart TB
     DATA -- "raw data"--> FS
     DS -- "registers models"--> MR
     MR -- "model + feature lineage"--> MS
-    APP -- "transaction"--> MS
+    APP -- "event or request"--> MS
     MS -- "entity keys + request data"--> FS
     FS -- "feature vector"--> MS
-    MS -- "fraud score"--> APP
+    MS -- "prediction"--> APP
 ```
 
 ## 4. Lifecycle of a single feature

@@ -73,9 +73,11 @@ Rules of thumb:
 - Use stable IDs (no emails or names). Use scalar types.
 - Composite keys are allowed but grow the key space quickly.
 
+The table uses the fraud example. Other use cases have their own entities: user and item (recommendations), store and product (demand forecasting), device (IoT), account (churn). The rules above apply to all of them.
+
 ## 3. Feature view / feature table
 
-A group of features that share entity + source + schedule. It is the unit of definition, computation, materialization, ownership and reuse.
+A group of features that share entity + source + schedule, and therefore the same TTL. It is the unit of definition, computation, materialization, ownership and reuse.
 
 Physical shape (offline):
 
@@ -115,11 +117,11 @@ How old a value may be before it is treated as missing.
 
 Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so one missed run does not blank out every feature, but a dead pipeline is noticed quickly.
 
-The TTL is not stored in the feature table. The table only needs a correct timestamp on every row. The TTL is declared in the definition that reads the table: the feature view in Feast, the `FeatureLookup` on Databricks.
+The TTL is not stored in the feature table, and it is set per feature view, not per feature. Features that need a different TTL usually belong in another view, because they are refreshed differently. Beware of a TTL of 0: in Feast it means no expiry at all, not "expires immediately". The table only needs a correct timestamp on every row. The TTL is declared in the definition that reads the table: the feature view in Feast, the `FeatureLookup` on Databricks.
 
 ### Step by step: building a feature table with a TTL
 
-The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42, from the raw transactions to the feature table (steps 1 to 4) and from the feature table to the training set (steps 5 and 6). It uses the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
+The steps apply to any feature table built from snapshots; only the numbers come from the fraud example. The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42, from the raw transactions to the feature table (steps 1 to 4) and from the feature table to the training set (steps 5 and 6). It uses the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
 
 | | Event time | Snapshot time |
 |---|---|---|
@@ -202,11 +204,13 @@ Step 6. Build the training set. Steps 3 and 5 involve two different tables, and 
 
 The training set starts from the labeled transactions (the "spine"), known once the chargebacks are in. The point-in-time join with TTL from step 5 adds the stored feature, and the on-demand features are then computed on each joined row. Here `amount_vs_avg_30d_ratio = amount / amount_avg_30d`, with the sentinel -1 when the average is missing (see `local/feature_repo/on_demand.py`):
 
-| transaction_id | customer_id | event time | amount | amount_avg_30d | amount_vs_avg_30d_ratio | is_fraud |
+| transaction_id | customer_id | event time (timestamp key) | amount | amount_avg_30d | amount_vs_avg_30d_ratio | is_fraud |
 |---|---|---|---|---|---|---|
 | t1 | 42 | Nov 9, 15:00 | 50 | 38.89 | 1.29 | 0 |
 | t2 | 42 | Nov 10, 09:30 | 900 | 40.00 | 22.50 | 1 |
 | t3 | 42 | Nov 13, 12:00 | 35 | null | -1.00 | 0 |
+
+The keys of the join are `customer_id` and the transaction's event time. Each event time is compared with the snapshot times of the feature table (latest snapshot time <= event time, within the TTL), so the snapshot time is used only during the join and is not a column of the training set. Each row stays a transaction, stamped with the moment the prediction would have been made.
 
 This is the table the model is trained on (in the real project it has all 16 features of `fraud_model_v1`, each joined with its own view's TTL). Every value in it is the value the model saw, or would have seen, at inference: t2's ratio of 22.50 is exactly what the scoring API computed on Nov 10 at 09:30 from the online store. See [docs/05](05-point-in-time-correctness.md#worked-example) for the same join from the training side.
 

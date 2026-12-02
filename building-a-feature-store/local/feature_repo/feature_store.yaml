@@ -1,6 +1,6 @@
 # Feast configuration: local development (host machine, Redis from docker-compose)
 # Components:
-#   registry      -> SQLite-backed file registry (the Registry component)
+#   registry      -> file registry: one protobuf file written by `feast apply` (the Registry component)
 #   offline_store -> Parquet files read by Feast's file offline store (history, PIT joins)
 #   online_store  -> Redis (latest values, ms lookups)
 project: fraud_detection

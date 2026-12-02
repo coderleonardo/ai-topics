@@ -9,7 +9,7 @@ A runnable implementation of the [framework](../docs/10-framework-step-by-step.m
 | Transformation (on-demand) | Feast on-demand feature view | `feature_repo/on_demand.py` |
 | Offline store | Parquet files (Feast `file` offline store) | `data/features/` |
 | Online store | Redis | `docker-compose.yml` |
-| Registry | Feast SQLite registry + Feast UI | `feature_repo/`, `data/registry.db` |
+| Registry | Feast file registry + Feast UI | `feature_repo/`, `data/registry.db` |
 | Serving | Feast SDK + FastAPI | `serving/` |
 | Model registry | MLflow | `training/` |
 | Orchestration | Prefect | `orchestration/` |
@@ -96,6 +96,8 @@ Explore the registry:
 .venv/bin/feast -c feature_repo feature-services describe fraud_model_v1
 make ui          # http://localhost:8888, browse entities, views, services, lineage
 ```
+
+All the ways to read the registry (UI, CLI, Python), side by side with Databricks, are in [docs/08 §6](../docs/08-registry-governance-lineage.md#6-how-to-access-the-registry).
 
 ## Step 4: Point-in-time training set + model (Phase 6)
 

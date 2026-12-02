@@ -115,6 +115,31 @@ How old a value may be before it is treated as missing.
 
 Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so one missed run does not blank out every feature, but a dead pipeline is noticed quickly.
 
+### Example: two features, two TTLs
+
+The fraud model reads features with very different lifetimes. The rule is the same for both: compute the age of the latest value (`request time - event_timestamp`). If the age is within the TTL, use the value. Otherwise treat it as missing.
+
+Daily feature `amount_avg_30d` (view `customer_txn_stats`, TTL = 2 days) for customer 42. Snapshots exist for Nov 10 and Nov 11 at 00:00. The pipeline failed on Nov 12 and Nov 13, so there are no snapshots for those days (the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example)).
+
+| Request time | Latest snapshot | Age | Within 2 days? | Value used |
+|---|---|---|---|---|
+| Nov 11, 10:00 | Nov 11, 00:00 | 10 h | yes | 118.18 |
+| Nov 12, 18:00 | Nov 11, 00:00 | 1 d 18 h | yes | 118.18 (one missed run is tolerated) |
+| Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
+
+Streaming feature `txn_count_10m` (view `customer_realtime`, TTL = 10 minutes). The stream processor last pushed `txn_count_10m = 6` at 09:30:00, at the end of a card-testing burst. No events have arrived since.
+
+| Request time | Latest push | Age | Within 10 min? | Value used |
+|---|---|---|---|---|
+| 09:35 | 09:30:00, value 6 | 5 min | yes | 6 |
+| 09:45 | 09:30:00, value 6 | 15 min | no | missing, filled with 0 by the null policy |
+
+Why missing is better than stale: at 09:45 the last six transactions are outside the 10-minute window, so the true count is 0. Without the TTL the model would still see 6 and treat a normal purchase as part of a burst. For the daily feature, the null on Nov 13 makes the broken pipeline visible (freshness alerts, a drop in coverage) instead of silently serving a 2.5-day-old average.
+
+Where the TTL is applied:
+- Training: the point-in-time join drops values older than the TTL (Feast `ttl` on the feature view; on Databricks, `lookback_window` on the `FeatureLookup`). See [docs/05](05-point-in-time-correctness.md).
+- Serving: the same check must happen on online reads. Feast's online read does not apply it, so the template's API does (`FeatureFetcher` in `local/serving/app.py`). Training and serving then treat old values the same way, which avoids skew.
+
 ## 6. Feature service / feature spec
 
 A feature service is a named, versioned list of the features one model consumes. It does not compute or store anything. It is a contract: "this model uses exactly these features, from these feature views". Training and serving both ask for features by that name.

@@ -29,8 +29,8 @@
 # MAGIC
 # MAGIC > Verification status: constructors and `create_feature` / `create_training_set(features=…)` /
 # MAGIC > `log_model` follow the docs (checked 2026-12-01). The exact signatures of
-# MAGIC > `materialize_features`, `OfflineStoreConfig` and the import path of `CronSchedule` were **not
-# MAGIC > confirmed** in the docs we read. Check the
+# MAGIC > `materialize_features`, `OfflineStoreConfig` and the import path of `CronSchedule` were not
+# MAGIC > confirmed in the docs we read. Check the
 # MAGIC > [Feature Views API reference](https://docs.databricks.com/aws/en/machine-learning/feature-store/feature-views-api-reference)
 # MAGIC > before running section 5.
 

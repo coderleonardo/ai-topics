@@ -135,6 +135,7 @@ Step 1. Start from the raw events. Each transaction has its own event time:
 | (9 earlier purchases) | 42 | Oct 12 to Nov 8 | 350 in total |
 | t1 | 42 | Nov 9, 15:00 | 50 |
 | t2 | 42 | Nov 10, 09:30 | 900 |
+| t3 | 42 | Nov 13, 12:00 | 35 |
 
 Step 2. Choose the snapshot schedule and the window edges. Here: one snapshot per day at 00:00 UTC. The snapshot of day D summarizes the transactions whose event time is in `[D - 30 days, D)`, strictly before midnight. So the Nov 10 snapshot sees t1 but not t2, and the Nov 11 snapshot sees both.
 
@@ -151,17 +152,21 @@ gantt
     value usable until Nov 12 00h00 (TTL 2 days) :active, t, 2026-11-10 00:00, 2026-11-12 00:00
 ```
 
-Step 3. Compute the feature rows. For each snapshot, the pipeline takes the transactions whose event time falls inside the window, aggregates them, and stamps the result with the snapshot time:
+Step 3. Compute the feature rows. For each snapshot, the pipeline takes the transactions whose event time falls inside the window, aggregates them, and stamps the result with the snapshot time. On Nov 12 and Nov 13 the job failed, so those snapshots were never written:
 
 | Snapshot (snapshot time) | Window | Transactions inside (by event time) | amount_avg_30d |
 |---|---|---|---|
+| Nov 9, 00:00 | Oct 10, 00:00 to Nov 9, 00:00 | the 9 earlier purchases | 350 / 9 = 38.89 |
 | Nov 10, 00:00 | Oct 11, 00:00 to Nov 10, 00:00 | the 9 earlier purchases + t1 (Nov 9, 15:00) | 400 / 10 = 40.00 |
 | Nov 11, 00:00 | Oct 12, 00:00 to Nov 11, 00:00 | the 9 earlier purchases + t1 + t2 (Nov 10, 09:30) | 1,300 / 11 = 118.18 |
+| Nov 12, 00:00 | | job failed | not written |
+| Nov 13, 00:00 | | job failed | not written |
 
-The resulting feature table. The job ran a few minutes after midnight each day, which is why `created_timestamp` (when the row was written) differs from `event_timestamp` (the snapshot time):
+The resulting feature table, as stored. The job ran a few minutes after midnight each day, which is why `created_timestamp` (when the row was written) differs from `event_timestamp` (the snapshot time):
 
 | customer_id | event_timestamp (snapshot time) | amount_avg_30d | created_timestamp |
 |---|---|---|---|
+| 42 | Nov 9, 00:00 | 38.89 | Nov 9, 00:05 |
 | 42 | Nov 10, 00:00 | 40.00 | Nov 10, 00:06 |
 | 42 | Nov 11, 00:00 | 118.18 | Nov 11, 00:05 |
 
@@ -176,19 +181,21 @@ Step 4. Declare the TTL where the table is read. The table says which column is 
 
 In the Databricks lookup the two times meet: the training row's transaction event time is compared with the feature rows' snapshot time, and only snapshots within the lookback window qualify. The lookback window applies only when building training sets, so the online path needs its own staleness check.
 
-Step 5. Read with the TTL. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL`. For t2 (Nov 10, 09:30) that is the Nov 10 snapshot (9.5 hours old, within 2 days): 40.00. The next example shows what happens as the snapshot ages.
+Step 5. Read with the TTL. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL` (2 days). Otherwise the value is missing. Applied to the three transactions of step 1, this gives the final result, each transaction with the feature value it gets:
 
-### Example: reading with two TTLs
+| transaction_id | event time | latest snapshot <= event time | age | within 2 days? | amount_avg_30d |
+|---|---|---|---|---|---|
+| t1 | Nov 9, 15:00 | Nov 9, 00:00 | 15 h | yes | 38.89 |
+| t2 | Nov 10, 09:30 | Nov 10, 00:00 | 9.5 h | yes | 40.00 |
+| t3 | Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
 
-The fraud model reads features with very different lifetimes. The rule is the same for both: compute the age of the latest value (`request time - event_timestamp`). If the age is within the TTL, use the value. Otherwise treat it as missing.
+Each transaction gets the value that existed when it happened: t1 does not see itself, t2 does not see the fraud it is, and t3 gets null instead of a stale average because two runs were missed. This is the table a training set is built from, and the same values the online store served at those moments (see [docs/05](05-point-in-time-correctness.md#worked-example)).
 
-Daily feature `amount_avg_30d` (view `customer_txn_stats`, TTL = 2 days) for customer 42. Snapshots exist for Nov 10 and Nov 11 at 00:00. The pipeline failed on Nov 12 and Nov 13, so there are no snapshots for those days (the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example)).
+### Example: a daily and a streaming TTL
 
-| Request time | Latest snapshot | Age | Within 2 days? | Value used |
-|---|---|---|---|---|
-| Nov 11, 10:00 | Nov 11, 00:00 | 10 h | yes | 118.18 |
-| Nov 12, 18:00 | Nov 11, 00:00 | 1 d 18 h | yes | 118.18 (one missed run is tolerated) |
-| Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
+The fraud model reads features with very different lifetimes, and the rule is the same for both: compute the age of the latest value (`request time - snapshot time`); if it is within the TTL, use the value, otherwise treat it as missing.
+
+For the daily feature, step 5 already shows both outcomes. One more case explains the 2-day choice: a request on Nov 12 at 18:00 would still get 118.18, because the Nov 11 snapshot is 1 d 18 h old. One missed run (Nov 12) is tolerated; two (Nov 12 and 13) are not, as t3 shows.
 
 Streaming feature `txn_count_10m` (view `customer_realtime`, TTL = 10 minutes). The stream processor last pushed `txn_count_10m = 6` at 09:30:00, at the end of a card-testing burst. No events have arrived since.
 

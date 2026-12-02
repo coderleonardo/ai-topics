@@ -1,0 +1,77 @@
+# Databricks Asset Bundle: deploys the notebooks and the feature pipeline jobs.
+#   cd databricks/bundle
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev
+#   databricks bundle run fraud_feature_pipeline -t dev
+bundle:
+  name: fraud-feature-store
+
+include: []
+
+sync:
+  paths:
+    - ../notebooks
+
+variables:
+  catalog:
+    description: Unity Catalog catalog for the tutorial
+    default: fraud_fs
+  schema:
+    default: feature_store
+  online_store:
+    default: fraud-online-store
+  notify_email:
+    description: Who gets failure emails
+    default: you@example.com
+
+resources:
+  jobs:
+    fraud_feature_pipeline:
+      name: fraud-feature-pipeline-${bundle.target}
+      schedule:
+        quartz_cron_expression: "0 15 0 * * ?"   # daily 00:15 UTC
+        timezone_id: UTC
+        pause_status: PAUSED                     # unpause when you're ready
+      email_notifications:
+        on_failure: ["${var.notify_email}"]
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: schema, default: "${var.schema}"}
+        - {name: online_store, default: "${var.online_store}"}
+      tasks:
+        - task_key: compute_features
+          notebook_task:
+            notebook_path: ../notebooks/02_feature_tables.py
+            base_parameters: {mode: incremental}
+          max_retries: 2
+          min_retry_interval_millis: 60000
+        - task_key: publish_online
+          depends_on: [{task_key: compute_features}]
+          notebook_task:
+            notebook_path: ../notebooks/07_online_store_and_publish.py
+          max_retries: 2
+        - task_key: monitor
+          depends_on: [{task_key: publish_online}]
+          notebook_task:
+            notebook_path: ../notebooks/10_monitoring_and_lineage.py
+
+    fraud_realtime_features:
+      name: fraud-realtime-features-${bundle.target}
+      continuous:
+        pause_status: PAUSED
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: schema, default: "${var.schema}"}
+      tasks:
+        - task_key: stream_customer_realtime
+          notebook_task:
+            notebook_path: ../notebooks/09_streaming_and_jobs.py
+
+targets:
+  dev:
+    mode: development
+    default: true
+  prod:
+    mode: production
+    variables:
+      catalog: fraud_fs_prod

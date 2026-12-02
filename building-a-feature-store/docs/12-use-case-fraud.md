@@ -126,7 +126,29 @@ Streaming semantics: the stream processor updates `customer_realtime` before the
 
 ## 5. Feature service
 
-`fraud_model_v1` = all of the above. It is used for training (historical retrieval) and serving (online retrieval).
+`fraud_model_v1` is the feature service of the fraud model: 16 features from 5 feature views, defined in `local/feature_repo/feature_services.py`. The concept is explained in [docs/03 §6](03-data-model.md#6-feature-service--feature-spec).
+
+| Feature view | Features used | Kind |
+|---|---|---|
+| `customer_profile` | `home_country`, `credit_limit`, `account_age_days` | batch, daily |
+| `customer_txn_stats` | `txn_count_24h`, `amount_sum_24h`, `txn_count_7d`, `amount_avg_30d`, `amount_std_30d`, `distinct_merchants_30d` | batch, daily |
+| `merchant_risk` | `merchant_txn_count_7d`, `merchant_fraud_rate_30d` | batch, daily, label-delayed |
+| `customer_realtime` | `txn_count_10m`, `amount_sum_10m` | streaming push |
+| `txn_request_features` | `amount_vs_avg_30d_ratio`, `amount_zscore_30d`, `is_foreign_txn` | on-demand, at request time |
+
+Training and serving use the same name:
+
+```python
+# training: local/training/train.py (point-in-time join from the offline store)
+store.get_historical_features(entity_df=labels, features=store.get_feature_service("fraud_model_v1"))
+
+# serving: local/serving/app.py (latest values from Redis, plus on-demand computation)
+store.get_online_features(features=store.get_feature_service("fraud_model_v1"), entity_rows=[row])
+```
+
+The training run stores the service name as an MLflow tag, and the API returns it in every response (`"feature_service": "fraud_model_v1"`). On Databricks the model carries the same list through `fe.log_model(training_set=...)` (notebook 05), and `fraud_features_spec` is the feature spec used by the Feature Serving endpoint (notebook 08).
+
+How the five views feed the service:
 
 ```mermaid
 flowchart LR

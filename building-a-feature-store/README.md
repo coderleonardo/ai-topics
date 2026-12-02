@@ -31,7 +31,7 @@ flowchart LR
 10. [09 Monitoring](docs/09-monitoring.md)
 11. [10 The framework, step by step](docs/10-framework-step-by-step.md)
 12. [11 Tool landscape](docs/11-tool-landscape.md)
-13. [12 Running example: fraud detection](docs/12-use-case-fraud.md)
+13. [12 Running example: fraud detection](docs/12-use-case-fraud.md) (its [process overview](docs/12-use-case-fraud.md#2-how-the-use-case-runs-process-overview) shows what runs per request, per event and per day)
 
 ## The framework in one picture
 

@@ -6,7 +6,7 @@ export MLFLOW_DISABLE_AGENT_HINT = 1
 NOW     := $(shell date -u +%Y-%m-%dT%H:%M:%S)
 START   := $(shell date -u -d "400 days ago" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -v-400d +%Y-%m-%dT%H:%M:%S)
 
-.PHONY: help venv up down data features apply train materialize materialize-full serve serve-docker stream attack monitor flow ui test all clean
+.PHONY: help venv up down data features apply train materialize materialize-full serve serve-docker stream attack simulate monitor flow ui test all clean
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -49,6 +49,9 @@ stream:          ## P5/P8: push streaming events and score them
 
 attack:          ## simulate a card-testing burst on customer 42
 	$(PY) streaming/push_events.py --events 6 --attack 42 --score http://localhost:8000
+
+simulate:        ## live terminal view of the streaming path (warm-up, attack, cool-down)
+	$(PY) streaming/simulate.py --api http://localhost:8000
 
 monitor:         ## P10: freshness + drift report (reports/drift_report.html)
 	$(PY) monitoring/drift_report.py

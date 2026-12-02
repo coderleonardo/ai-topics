@@ -16,7 +16,59 @@ The same use case is implemented in theory, [locally](../local/README.md) and [o
 | Model | Gradient-boosted trees, outputs `fraud_probability` |
 | Decision | `> 0.8` block, `0.5–0.8` review, else approve |
 
-## 2. Data sources (Phase 2)
+## 2. How the use case runs (process overview)
+
+Fraud detection is a real-time use case: each transaction is scored while the payment waits for authorization, so the decision must come back in milliseconds. Not every feature needs that freshness, though. The model combines three kinds of features, each computed at the cadence it actually needs. This hybrid design is the usual one for fraud systems.
+
+| Part | Freshness | How it is computed | Local implementation | Databricks implementation |
+|---|---|---|---|---|
+| Scoring | per request, p99 < 50 ms | online lookup of stored features, on-demand features, model | FastAPI `/predict` (`local/serving/app.py`), about 15 ms per request | Model Serving with automatic feature lookup (notebook 08) |
+| On-demand features: `amount_vs_avg_30d_ratio`, `amount_zscore_30d`, `is_foreign_txn` | at request time | computed from the request plus stored features | Feast `on_demand_feature_view` (`feature_repo/on_demand.py`) | UC Python functions used as `FeatureFunction` (notebook 04) |
+| Streaming features: `customer_realtime` (`txn_count_10m`, `amount_sum_10m`) | seconds | a stream processor keeps a 10-minute window per customer and pushes it to the online store before the transaction is scored | `streaming/simulate.py` and `push_events.py` push to Redis through a Feast `PushSource` | Structured Streaming `foreachBatch` into a feature table published in CONTINUOUS mode (notebook 09) |
+| Batch features: `customer_profile`, `customer_txn_stats`, `merchant_risk` | daily | SQL over the source tables, one snapshot per day, then materialized online | DuckDB pipeline plus `feast materialize`, scheduled by Prefect | feature tables or Feature Views, published by a daily job (notebooks 02, 03, 07) |
+| Training | on demand (retraining) | point-in-time join of the label events with the offline features | `get_historical_features` (`training/train.py`) | `create_training_set` with `timestamp_lookup_key` (notebook 05) |
+| Monitoring | daily | freshness of each feature view, and drift between training and served features | Evidently report (`monitoring/drift_report.py`) | Lakehouse Monitoring and lineage (notebook 10) |
+
+Some parts of the example are simulated so that it runs on a laptop. The table below lists what is real and what is not.
+
+| Aspect | In this repository | In production |
+|---|---|---|
+| Event stream | a Python script produces the events (an in-process queue in `simulate.py`) | a Kafka, Kinesis or Event Hubs topic |
+| Data | synthetic, from `scripts/generate_data.py`, with planted fraud patterns | card authorization events and chargeback labels |
+| Stream processor | an in-memory sliding window in the same script | Flink, Spark Structured Streaming or Kafka Streams with checkpointed state |
+| Databricks | the notebooks were checked against the docs but not run in a workspace | |
+
+Known limitation: the streaming counter is only updated when an event arrives. After a burst ends, the online value stays at its last count until the 10-minute TTL expires. The local API enforces the TTL on read. The [Databricks guide](../databricks/README.md) discusses mitigations.
+
+The life of one transaction, from the event to the decision:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant SRC as Card network
+    participant TOP as Transactions topic
+    participant SP as Stream processor
+    participant ON as Online store
+    participant API as Scoring API
+    participant MDL as Model
+    Note over ON: Batch features were materialized by the daily job
+    SRC->>TOP: authorization request (transaction event)
+    TOP->>SP: consume event
+    SP->>SP: update 10-minute window for the customer
+    SP->>ON: push txn_count_10m and amount_sum_10m
+    SRC->>API: POST /predict (customer, merchant, amount, country)
+    API->>ON: lookup batch and streaming features for fraud_model_v1
+    ON-->>API: feature values, TTL checked
+    API->>API: compute on-demand features from request and stored values
+    API->>MDL: feature vector
+    MDL-->>API: fraud_probability
+    API-->>SRC: decision (approve, review or block)
+    API->>API: log served features for monitoring
+```
+
+To watch this process live in the terminal, run `make simulate` (see [local Step 7](../local/README.md#step-7-streaming-features-phase-5)).
+
+## 3. Data sources (Phase 2)
 
 ```mermaid
 erDiagram
@@ -47,7 +99,7 @@ erDiagram
 
 The synthetic generator (`local/scripts/generate_data.py`, `databricks/notebooks/01_setup_catalog_and_data.py`) plants learnable fraud patterns: bursts of transactions within minutes, foreign transactions, amounts far above the customer's usual spend, and risky merchants.
 
-## 3. Feature catalog (Phase 3)
+## 4. Feature catalog (Phase 3)
 
 | Feature view | Feature | Entity | Mode | Window / edge | TTL | Hypothesis |
 |---|---|---|---|---|---|---|
@@ -72,7 +124,7 @@ Null policy: tree model handles NaN natively. Streaming features with no event i
 
 Streaming semantics: the stream processor updates `customer_realtime` before the transaction is scored, so the feature *includes* the current transaction both online and in the offline log.
 
-## 4. Feature service
+## 5. Feature service
 
 `fraud_model_v1` = all of the above. It is used for training (historical retrieval) and serving (online retrieval).
 

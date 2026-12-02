@@ -10,6 +10,8 @@ Usage:
   python streaming/push_events.py --events 30                       # push only
   python streaming/push_events.py --events 30 --score http://localhost:8000
   python streaming/push_events.py --events 10 --attack 42           # burst on customer 42
+
+For a live view of every sub-step, use streaming/simulate.py (make simulate).
 """
 
 from __future__ import annotations
@@ -44,6 +46,27 @@ class SlidingWindowCounter:
             q.popleft()
         return len(q), float(sum(a for _, a in q))
 
+    def peek(self, key: int, now: datetime) -> tuple[int, float]:
+        """Current window value for a key without adding an event."""
+        q = [(t, a) for t, a in self.events.get(key, ()) if t >= now - self.window]
+        return len(q), float(sum(a for _, a in q))
+
+
+PUSH_SOURCE = "customer_realtime_push"
+
+
+def realtime_row(customer_id: int, ts: datetime, count: int, total: float) -> pd.DataFrame:
+    """One row for the customer_realtime push source (schema of feature_repo/features.py)."""
+    return pd.DataFrame(
+        {
+            "customer_id": [customer_id],
+            "event_timestamp": [ts],
+            "txn_count_10m": [count],
+            "amount_sum_10m": [total],
+            "created_timestamp": [ts],
+        }
+    )
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -74,17 +97,9 @@ def main() -> None:
         now = datetime.now(timezone.utc)
 
         count, total = state.add(cid, now, amount)
-        row = pd.DataFrame(
-            {
-                "customer_id": [cid],
-                "event_timestamp": [now],
-                "txn_count_10m": [count],
-                "amount_sum_10m": [total],
-                "created_timestamp": [now],
-            }
-        )
+        row = realtime_row(cid, now, count, total)
         store.push(
-            "customer_realtime_push",
+            PUSH_SOURCE,
             row,
             to=PushMode.ONLINE_AND_OFFLINE if args.offline else PushMode.ONLINE,
         )

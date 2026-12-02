@@ -82,6 +82,8 @@ The key difference from the local template: on Databricks, the registry is not a
 
 ## Concept mapping
 
+For when each part of the fraud use case runs (per request, per event, daily), see the [process overview](../docs/12-use-case-fraud.md#2-how-the-use-case-runs-process-overview).
+
 | Framework concept (docs) | Local template (Feast) | Databricks |
 |---|---|---|
 | Entity / join key | `Entity(join_keys=["customer_id"])` | primary key column(s) / `entity=["customer_id"]` |

@@ -161,6 +161,34 @@ Measured locally: ~5 ms feature lookup, ~15 ms per request end-to-end.
 
 ## Step 7: Streaming features (Phase 5)
 
+The [process overview](../docs/12-use-case-fraud.md#2-how-the-use-case-runs-process-overview) explains which parts run per request, per event and per day. To watch the real-time path live, run the simulator (it needs Redis, materialized features and the API: `make up materialize-full serve-docker`):
+
+```bash
+make simulate                                        # live dashboard, 40 events
+.venv/bin/python streaming/simulate.py --plain --events 14 --seed 1   # one line per sub-step
+```
+
+`streaming/simulate.py` reproduces the production topology in one process. A producer thread writes transactions to an in-memory queue, which plays the role of the topic. A stream processor consumes each event, updates the customer's 10-minute window, pushes it to the online store and calls `/predict`. The scenario has three phases: normal traffic (warm-up), a card-testing burst on one active customer (foreign country, 3 to 12 times the usual amount, rapid fire), and normal traffic again (cool-down).
+
+The live screen has four panels: 1. incoming transactions with their status (in topic or processed); 2. the five sub-steps of the current event with their timings; 3. the results (features seen by the model, probability, decision); and a summary with decision totals, p50/p95 latencies and the window state of the most active customers. The plain mode prints the same sub-steps as log lines, for CI or notebooks:
+
+```
+[  9] attack    IN  sim-8806f11d customer=952 merchant=79 amount=672.86 country=FR
+      ok   1 consume       0.3 ms  read sim-8806f11d from topic, lag 0 ms
+      ok   2 window        0.1 ms  customer 952: txn_count_10m 4 -> 5, amount_sum_10m 1674.31 -> 2347.17
+      ok   3 push         19.8 ms  customer_realtime_push -> online store
+      ok   4 features      7.3 ms  online lookup + on-demand: txn_count_10m=5, amount_vs_avg_30d_ratio=9.54, is_foreign_txn=1, merchant_fraud_rate_30d=0.01
+      ok   5 model         6.7 ms  p=0.997 -> block
+      => BLOCK p=0.997
+
+Done: 14 events
+  warm-up   approve=4
+  attack    block=6
+  cool-down approve=4
+```
+
+Step 4 shows `txn_count_10m=5`, the value pushed in step 3, so the API scores with the window that already includes the current transaction. If a check fails at start-up, the script says which command to run. The smaller scripts below push events without the dashboard:
+
 ```bash
 make stream             # random customers
 make attack             # card-testing burst on customer 42

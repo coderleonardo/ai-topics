@@ -119,7 +119,7 @@ The TTL is not stored in the feature table. The table only needs a correct times
 
 ### Step by step: building a feature table with a TTL
 
-The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42 (the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example)). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
+The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42, from the raw transactions to the feature table (steps 1 to 4) and from the feature table to the training set (steps 5 and 6). It uses the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
 
 | | Event time | Snapshot time |
 |---|---|---|
@@ -181,7 +181,7 @@ Step 4. Declare the TTL where the table is read. The table says which column is 
 
 In the Databricks lookup the two times meet: the training row's transaction event time is compared with the feature rows' snapshot time, and only snapshots within the lookback window qualify. The lookback window applies only when building training sets, so the online path needs its own staleness check.
 
-Step 5. Read with the TTL. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL` (2 days). Otherwise the value is missing. Applied to the three transactions of step 1, this gives the final result, each transaction with the feature value it gets:
+Step 5. Apply the TTL to each transaction. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL` (2 days). Otherwise the value is missing. For the three transactions of step 1:
 
 | transaction_id | event time | latest snapshot <= event time | age | within 2 days? | amount_avg_30d |
 |---|---|---|---|---|---|
@@ -189,13 +189,32 @@ Step 5. Read with the TTL. For a transaction at event time `t`, the value used i
 | t2 | Nov 10, 09:30 | Nov 10, 00:00 | 9.5 h | yes | 40.00 |
 | t3 | Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
 
-Each transaction gets the value that existed when it happened: t1 does not see itself, t2 does not see the fraud it is, and t3 gets null instead of a stale average because two runs were missed. This is the table a training set is built from, and the same values the online store served at those moments (see [docs/05](05-point-in-time-correctness.md#worked-example)).
+Each transaction gets the value that existed when it happened: t1 does not see itself, t2 does not see the fraud it is, and t3 gets null instead of a stale average because two runs were missed.
+
+Step 6. Build the training set. Steps 3 and 5 involve two different tables, and only the second one is used to train:
+
+| | Feature table (step 3) | Training set (this step) |
+|---|---|---|
+| One row per | customer and snapshot day | labeled transaction |
+| TTL | not applied: rows are stored as computed | applied while the table is built |
+| Lifetime | permanent, in the offline store, shared by every model | created for one training run (Feast `get_historical_features`, Databricks `create_training_set`) |
+| Changes after the join? | no: the Nov 11 row stays, because later transactions need it | it is the output |
+
+The training set starts from the labeled transactions (the "spine"), known once the chargebacks are in. The point-in-time join with TTL from step 5 adds the stored feature, and the on-demand features are then computed on each joined row. Here `amount_vs_avg_30d_ratio = amount / amount_avg_30d`, with the sentinel -1 when the average is missing (see `local/feature_repo/on_demand.py`):
+
+| transaction_id | customer_id | event time | amount | amount_avg_30d | amount_vs_avg_30d_ratio | is_fraud |
+|---|---|---|---|---|---|---|
+| t1 | 42 | Nov 9, 15:00 | 50 | 38.89 | 1.29 | 0 |
+| t2 | 42 | Nov 10, 09:30 | 900 | 40.00 | 22.50 | 1 |
+| t3 | 42 | Nov 13, 12:00 | 35 | null | -1.00 | 0 |
+
+This is the table the model is trained on (in the real project it has all 16 features of `fraud_model_v1`, each joined with its own view's TTL). Every value in it is the value the model saw, or would have seen, at inference: t2's ratio of 22.50 is exactly what the scoring API computed on Nov 10 at 09:30 from the online store. See [docs/05](05-point-in-time-correctness.md#worked-example) for the same join from the training side.
 
 ### Example: a daily and a streaming TTL
 
 The fraud model reads features with very different lifetimes, and the rule is the same for both: compute the age of the latest value (`request time - snapshot time`); if it is within the TTL, use the value, otherwise treat it as missing.
 
-For the daily feature, step 5 already shows both outcomes. One more case explains the 2-day choice: a request on Nov 12 at 18:00 would still get 118.18, because the Nov 11 snapshot is 1 d 18 h old. One missed run (Nov 12) is tolerated; two (Nov 12 and 13) are not, as t3 shows.
+For the daily feature, steps 5 and 6 already show both outcomes. One more case explains the 2-day choice: a request on Nov 12 at 18:00 would still get 118.18, because the Nov 11 snapshot is 1 d 18 h old. One missed run (Nov 12) is tolerated; two (Nov 12 and 13) are not, as t3 shows.
 
 Streaming feature `txn_count_10m` (view `customer_realtime`, TTL = 10 minutes). The stream processor last pushed `txn_count_10m = 6` at 09:30:00, at the end of a card-testing burst. No events have arrived since.
 

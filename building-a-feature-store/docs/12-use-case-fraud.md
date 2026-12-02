@@ -24,10 +24,19 @@ Fraud detection is a real-time use case: each transaction is scored while the pa
 |---|---|---|---|---|
 | Scoring | per request, p99 < 50 ms | online lookup of stored features, on-demand features, model | FastAPI `/predict` (`local/serving/app.py`), about 15 ms per request | Model Serving with automatic feature lookup (notebook 08) |
 | On-demand features: `amount_vs_avg_30d_ratio`, `amount_zscore_30d`, `is_foreign_txn` | at request time | computed from the request plus stored features | Feast `on_demand_feature_view` (`feature_repo/on_demand.py`) | UC Python functions used as `FeatureFunction` (notebook 04) |
-| Streaming features: `customer_realtime` (`txn_count_10m`, `amount_sum_10m`) | seconds | a stream processor keeps a 10-minute window per customer and pushes it to the online store before the transaction is scored | `streaming/simulate.py` and `push_events.py` push to Redis through a Feast `PushSource` | Structured Streaming `foreachBatch` into a feature table published in CONTINUOUS mode (notebook 09) |
-| Batch features: `customer_profile`, `customer_txn_stats`, `merchant_risk` | daily | SQL over the source tables, one snapshot per day, then materialized online | DuckDB pipeline plus `feast materialize`, scheduled by Prefect | feature tables or Feature Views, published by a daily job (notebooks 02, 03, 07) |
+| Streaming features: `customer_realtime` (`txn_count_10m`, `amount_sum_10m`) | seconds | a stream processor keeps a 10-minute window per customer, updated before the transaction is scored | in-memory processor in `streaming/simulate.py` and `push_events.py` | Structured Streaming job (notebook 09) |
+| Batch features: `customer_profile`, `customer_txn_stats`, `merchant_risk` | daily | SQL over the source tables, one snapshot per day | DuckDB pipeline (`pipelines/build_features.py`), scheduled by Prefect | feature tables or Feature Views, run by a daily job (notebooks 02, 03) |
 | Training | on demand (retraining) | point-in-time join of the label events with the offline features | `get_historical_features` (`training/train.py`) | `create_training_set` with `timestamp_lookup_key` (notebook 05) |
 | Monitoring | daily | freshness of each feature view, and drift between training and served features | Evidently report (`monitoring/drift_report.py`) | Lakehouse Monitoring and lineage (notebook 10) |
+
+The next table shows how the stored features reach the online store (on-demand features are never stored). Materialization is not only for batch features, and the two implementations differ for the streaming one:
+
+| Feature view | Local (Feast) | Databricks |
+|---|---|---|
+| `customer_profile`, `customer_txn_stats`, `merchant_risk` | `feast materialize` / `materialize-incremental` (scheduled by Prefect) copies the latest value per key from the daily Parquet snapshots to Redis | `publish_table(publish_mode="TRIGGERED")`: an incremental sync after each daily job (notebook 07) |
+| `customer_realtime` | `store.push(..., to=PushMode.ONLINE)` writes straight to Redis on every event. Materialization also includes this view, but only loads the offline backfill | the streaming job writes to the Delta feature table (notebook 09), and `publish_table(publish_mode="CONTINUOUS")` syncs it online from the change data feed |
+
+The local backfill of `customer_realtime` exists for training: the point-in-time join needs the history of the 10-minute counters. Online it is useless, because its timestamps come from historical transactions and are older than the view's 10-minute TTL, so the API treats them as expired and the model sees 0. The useful online value always comes from the push. Going through a table on Databricks adds a short sync delay compared with Feast's direct push. On the Feature Views path (notebook 03) the equivalent is `materialize_features`, with a cron schedule for batch features or `StreamingMode()` for streaming features, which go online only (signatures not yet verified, see the note in notebook 03).
 
 Some parts of the example are simulated so that it runs on a laptop. The table below lists what is real and what is not.
 
@@ -126,15 +135,7 @@ Streaming semantics: the stream processor updates `customer_realtime` before the
 
 ## 5. Feature service
 
-`fraud_model_v1` is the feature service of the fraud model: 16 features from 5 feature views, defined in `local/feature_repo/feature_services.py`. The concept is explained in [docs/03 §6](03-data-model.md#6-feature-service--feature-spec).
-
-| Feature view | Features used | Kind |
-|---|---|---|
-| `customer_profile` | `home_country`, `credit_limit`, `account_age_days` | batch, daily |
-| `customer_txn_stats` | `txn_count_24h`, `amount_sum_24h`, `txn_count_7d`, `amount_avg_30d`, `amount_std_30d`, `distinct_merchants_30d` | batch, daily |
-| `merchant_risk` | `merchant_txn_count_7d`, `merchant_fraud_rate_30d` | batch, daily, label-delayed |
-| `customer_realtime` | `txn_count_10m`, `amount_sum_10m` | streaming push |
-| `txn_request_features` | `amount_vs_avg_30d_ratio`, `amount_zscore_30d`, `is_foreign_txn` | on-demand, at request time |
+`fraud_model_v1` is the feature service of the fraud model: all 16 features of the [catalog](#4-feature-catalog-phase-3), from its 5 feature views, defined in `local/feature_repo/feature_services.py`. The concept is explained in [docs/03 §6](03-data-model.md#6-feature-service--feature-spec).
 
 Training and serving use the same name:
 

@@ -149,3 +149,90 @@ def test_agent_loop_executes_tool_calls_and_feeds_results_back(tmp_path):
     assert last_message["role"] == "tool" and "Todo model" in last_message["content"]
     assert result.last_message == "Done: added the Todo model."
     assert ("assistant", "Done: added the Todo model.") in chat.shown
+
+
+# --- Groq rejecting a malformed tool call ---------------------------------------------
+
+import httpx2 as httpx  # the HTTP library openai uses
+from openai import BadRequestError
+
+from coding_agent.config import GroqChatCompletionsClient
+
+
+def groq_rejection():
+    body = {"message": "tool call validation failed: parameters for tool read_file did not match schema",
+            "type": "invalid_request_error", "code": "tool_use_failed"}
+    response = httpx.Response(400, json={"error": body}, request=httpx.Request("POST", "https://api.groq.com"))
+    return BadRequestError(body["message"], response=response, body=body)
+
+
+class FlakyCompletions:
+    """Fake `client.chat.completions`: fails with the given errors, then succeeds."""
+
+    def __init__(self, errors):
+        self.errors = list(errors)
+        self.calls = 0
+
+    def create(self, **kwargs):
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return completion(content="ok")
+
+
+def groq_client(errors):
+    completions = FlakyCompletions(errors)
+    fake_openai = type("FakeOpenAI", (), {"chat": type("Chat", (), {"completions": completions})()})()
+    return GroqChatCompletionsClient(model="fake", client=fake_openai), completions
+
+
+def test_rejected_tool_call_is_retried():
+    client, completions = groq_client([groq_rejection()])
+    assert client.send_request([{"role": "user", "content": "hi"}]).choices[0].message.content == "ok"
+    assert completions.calls == 2
+
+
+def test_repeated_rejections_become_a_message_not_a_crash():
+    client, completions = groq_client([groq_rejection()] * 3)
+    reply = client.send_request([{"role": "user", "content": "hi"}])
+    assert completions.calls == 3
+    assert "couldn't make a valid tool call" in reply.choices[0].message.content
+
+
+def test_other_bad_requests_still_raise():
+    other = BadRequestError("bad model", response=httpx.Response(400, request=httpx.Request("POST", "https://x")), body={"code": "model_not_found"})
+    client, _ = groq_client([other])
+    with pytest.raises(BadRequestError):
+        client.send_request([{"role": "user", "content": "hi"}])
+
+
+def test_request_too_large_becomes_a_message_not_a_crash():
+    body = {"message": "Request too large for model on tokens per minute (TPM): Limit 8000, Requested 9000", "code": "rate_limit_exceeded"}
+    response = httpx.Response(413, json={"error": body}, request=httpx.Request("POST", "https://api.groq.com"))
+    from openai import APIStatusError
+    client, completions = groq_client([APIStatusError(body["message"], response=response, body=body)])
+    reply = client.send_request([{"role": "user", "content": "hi"}])
+    assert completions.calls == 1  # waiting won't help, so no retry
+    assert "per-minute token limit" in reply.choices[0].message.content
+
+
+def test_compact_history_trims_old_file_contents_only():
+    from coding_agent.config import compact_history
+
+    big = "x" * 5000
+    old_call = completion(tool_calls=[("write_file", {"filepath": "a.py", "content": big})]).choices[0].message
+    messages = [
+        {"role": "system", "content": big},
+        {"role": "user", "content": "build it"},
+        old_call,
+        {"role": "tool", "tool_call_id": "call_0", "content": big},
+    ] + [{"role": "user", "content": f"recent {i}"} for i in range(5)] + [{"role": "tool", "tool_call_id": "c", "content": big}]
+
+    out = compact_history(messages, keep_last=6)
+
+    assert out[0]["content"] == big                       # system prompt untouched
+    args = json.loads(out[2]["tool_calls"][0]["function"]["arguments"])
+    assert args["filepath"] == "a.py" and "omitted" in args["content"]   # old write trimmed
+    assert len(out[3]["content"]) < 600 and "omitted" in out[3]["content"]  # old tool result trimmed
+    assert out[-1]["content"] == big                      # recent message untouched
+    assert isinstance(messages[2], type(old_call))        # the runner's own history is not modified

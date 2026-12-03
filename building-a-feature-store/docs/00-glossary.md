@@ -30,5 +30,6 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Backfill | Computing feature values for historical periods (new feature, bug fix). | Re-run pipeline + re-materialize | Re-run job / `backfill` APIs |
 | Registry | Catalog of feature definitions and metadata (owners, tags, lineage). | `registry.db` / SQL registry | Unity Catalog |
 | Lineage | Graph of how sources → features → models → endpoints relate. | Feast UI | UC lineage graph |
+| PII (personally identifiable information) | Data that identifies a person, directly (name, email, document number, card number) or when combined with other data (birth date plus postal code, precise location). Features built from it need a tag, restricted access, and usually a hashed or bucketed version instead of the raw value (e.g. age band instead of birth date). | `tags` on entities and feature views (e.g. `pii: "true"`) | Unity Catalog tags, column masks and row filters |
 | Freshness | Time between a real-world event and its availability as a feature. | n/a | n/a |
 | Drift | Change in the statistical distribution of features or predictions over time. | Evidently (external) | Lakehouse Monitoring / data profiling |

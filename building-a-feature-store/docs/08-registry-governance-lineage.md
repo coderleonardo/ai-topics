@@ -82,7 +82,7 @@ Lineage answers:
 |---|---|
 | Ownership | Every feature view has an `owner` (team), and on-call follows ownership |
 | Documentation | `description` is mandatory: business meaning, window, edge semantics |
-| PII | Tag PII features, restrict access, and avoid raw PII as features (hash/bucket instead) |
+| PII | Tag features built from personally identifiable information ([00](00-glossary.md)), restrict access, and avoid raw PII as features (hash/bucket instead) |
 | Access control | Read vs. write permissions per domain (UC grants, IAM) |
 | Quality tiers | `tier: gold` features are monitored and SLA-backed, `bronze` are experimental |
 | Layout | Features stored by domain and entity, not by model (see §6) |

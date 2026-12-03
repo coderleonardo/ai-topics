@@ -1,0 +1,6 @@
+.env
+.venv/
+# Cloned by `make template` (Alexey Grigorev's repo, not ours to vendor)
+django_template/
+# Apps the agent generates
+projects/

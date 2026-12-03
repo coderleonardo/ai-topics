@@ -12,7 +12,7 @@ Each top-level folder is a self-contained topic with its own notebooks/docs/code
 
 - **[`aws-genAI-with-bedrock/`](./aws-genAI-with-bedrock)** — Notes on building generative AI applications with Amazon Bedrock: foundation models, the Bedrock Runtime API, Knowledge Bases (RAG), Prompt Management, the Converse API (incl. tool use), and Bedrock Flows.
 
-- **[`build-your-own-coding-agent/`](./build-your-own-coding-agent)** — Alexey Grigorev's *Build Your Own Coding Agent* tutorial (from the AI Engineering Buildcamp course), saved as a `.docx`: function calling and file/shell tools, used to build a Lovable/Bolt-style agent that generates a Django app from one prompt.
+- **[`build-your-own-coding-agent/`](./build-your-own-coding-agent)** — An implementation of [Alexey Grigorev](https://github.com/alexeygrigorev)'s *Build Your Own Coding Agent* tutorial (from his AI Engineering Buildcamp course), running on Groq: a Lovable/Bolt-style agent that copies a Django template and builds the app from one prompt using file, search and shell tools. Includes function-calling notebooks, a terminal CLI and offline tests.
 
 - **[`building-a-feature-store/`](./building-a-feature-store)** — A step-by-step template for designing and building a feature store, following one use case (credit-card fraud detection) from theory to code: concept docs (data model, transformations, point-in-time correctness, offline/online storage, serving, registry, monitoring) plus a phase-by-phase framework, a runnable local stack (Feast, DuckDB, Redis, FastAPI, MLflow, Prefect, Evidently, Docker), and a Databricks guide (Unity Catalog feature tables, Lakebase online store, Model Serving).
 

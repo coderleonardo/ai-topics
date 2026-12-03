@@ -225,3 +225,6 @@ how-transformers-work/.last_session.txt
 # Local, untracked reference material (e.g. saved source articles/pages)
 .notes-reference/
 */notes-reference/*
+
+# Third-party reference repo (downloaded copy, not my own notes)
+amazon-bedrock-agent-samples-main/

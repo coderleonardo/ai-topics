@@ -48,7 +48,7 @@ wheels = [
 ]
 
 [[package]]
-name = "building-knowlodge-graph"
+name = "building-knowledge-graph"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

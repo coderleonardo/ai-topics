@@ -19,7 +19,7 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Transformation | Logic that turns raw data into feature values: batch, streaming or on-demand. | Upstream pipeline / `OnDemandFeatureView` | `AggregationFunction`, `CustomUDF`, UC Python UDF |
 | Batch feature | Computed on a schedule from data at rest (hourly, daily). | `FeatureView` over a `FileSource` | Feature table refreshed by a job / `CronSchedule` |
 | Streaming feature | Computed continuously from events (seconds to minutes fresh). | `PushSource` + `FeatureView` | `StreamSource` + `StreamingMode` |
-| On-demand (real-time) feature | Computed at request time from request data, optionally combined with stored features. | `@on_demand_feature_view` | `FeatureFunction` / `CustomUDF` + `RequestSource` |
+| On-demand (real-time) feature | Computed at request time because an input exists only in the request, usually combined with stored features. Never stored; the same function recomputes it for training. | `@on_demand_feature_view` | `FeatureFunction` / `CustomUDF` + `RequestSource` |
 | Offline store | Historical, append-mostly store of all feature values, used for training and batch scoring. | `offline_store` (file, BigQuery, Snowflake…) | Delta tables in Unity Catalog |
 | Online store | Low-latency key-value store holding the latest value per entity, used for real-time inference. | `online_store` (Redis, SQLite, DynamoDB…) | Databricks Online Feature Store (Lakebase) |
 | Materialization | Copying the latest feature values from offline to online store. | `feast materialize(-incremental)` | `publish_table` / `materialize_features` |

@@ -34,7 +34,7 @@ flowchart LR
     ODF -.-> OL
 ```
 
-How to read it: solid arrows are reads, from a store through a path to a consumer. The dotted arrows show the on-demand functions plugging into each path, so a feature like `amount_vs_avg_30d_ratio` is computed the same way in training, batch scoring and real-time inference. Its request input is the live request online, and the request data stored with each historical row offline.
+How to read it: solid arrows are reads, from a store through a path to a consumer. The dotted arrows show the on-demand functions plugging into each path; [04 §4](04-transformations.md#4-on-demand-transformations) follows one value, `amount_vs_avg_30d_ratio`, through training and real-time inference.
 
 | Path | Reads | Input | Output | Latency | Used for |
 |---|---|---|---|---|---|
@@ -51,9 +51,9 @@ Real-time inference never reads the offline store. Training reads everything fro
 |---|---|---|
 | Batch (e.g. `amount_avg_30d`) | the batch job appends it | materialization copies the latest value from offline ([06 §3](06-storage-offline-online.md#3-materialization)) |
 | Streaming (e.g. `txn_count_10m`) | the stream processor appends it | the stream processor overwrites the latest value directly |
-| On-demand (e.g. `amount_vs_avg_30d_ratio`) | not stored: recomputed at training time by the same function, from the offline values and the historical request data | not stored: computed at request time from the online values and the request payload |
+| On-demand (e.g. `amount_vs_avg_30d_ratio`) | not stored: recomputed by the same function from the offline values and the request data kept with each row ([04 §4](04-transformations.md#4-on-demand-transformations)) | not stored: computed at request time from the online values and the request payload |
 
-Both stores hold the same values for the same key and time, so the model sees at inference what it saw in training. For on-demand features the guarantee comes from running the same function in both paths. Batch scoring is the exception that reads the offline store at prediction time: it runs a point-in-time read as of the scoring time, with no online store involved ([05 §1](05-point-in-time-correctness.md#1-two-moments-inference-and-training)).
+Both stores hold the same values for the same key and time, so the model sees at inference what it saw in training. Batch scoring is the exception that reads the offline store at prediction time: it runs a point-in-time read as of the scoring time, with no online store involved ([05 §1](05-point-in-time-correctness.md#1-two-moments-inference-and-training)).
 
 ## 2. Real-time inference flow
 

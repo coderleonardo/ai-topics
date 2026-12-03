@@ -94,7 +94,41 @@ AND t.event_timestamp >= s.snapshot_ts - INTERVAL 37 DAY
 
 ## 4. On-demand transformations
 
-Executed at request time with request data + stored features, and re-executed identically offline on historical inputs when building training data. That shared code path is what eliminates skew. Example (fraud use case):
+An on-demand feature is computed at the moment of the prediction because one of its inputs exists only in the request. It is never precomputed and never stored, in either store. Instead, a small function registered in the feature store combines the request value with stored features, and the same function runs again when training data is built.
+
+Example (fraud use case): `amount_vs_avg_30d_ratio` is the amount of the transaction being scored divided by the customer's 30-day average amount.
+
+- `amount_avg_30d` is known in advance: a batch job computes it, and it is in both stores.
+- `amount` is not: it exists only when the payment arrives, inside the request.
+
+So the ratio cannot be computed ahead of time. It is computed when the request arrives, by `amount / amount_avg_30d`.
+
+At real-time inference, customer 42 pays 900.00 on Nov 10 at 09:30:
+
+| Step | What happens | Value |
+|---|---|---|
+| 1 | The request arrives with the amount | `amount = 900.00` |
+| 2 | Online lookup for customer 42 | `amount_avg_30d = 40.00` |
+| 3 | The on-demand function runs | `900.00 / 40.00 = 22.50` |
+| 4 | The model receives the vector, ratio included | `22.50` |
+
+At training, months later, the same transaction is one row of the entity dataframe. The transactions table stored the amount, so the row already carries it:
+
+| Step | What happens | Value |
+|---|---|---|
+| 1 | The training row has the key, the timestamp and the amount | customer 42, Nov 10 09:30, `amount = 900.00` |
+| 2 | The point-in-time join fetches the average as of 09:30 | `amount_avg_30d = 40.00` |
+| 3 | The same on-demand function runs | `900.00 / 40.00 = 22.50` |
+
+Both paths give 22.50 because the same function ran on the same inputs (this is transaction t2 of the [TTL walkthrough](03-data-model.md#5-ttl-time-to-live)). That is why the function lives in the feature store and not in the model service. If the API computed the ratio its own way, rounded or with a different rule for a missing average, while training computed it another way, the model would see different numbers in production than in training: training-serving skew. `is_foreign_txn` follows the same pattern, comparing `txn_country` from the request with `home_country` from the stored customer profile.
+
+Rules for on-demand features:
+
+1. The request fields must be kept in history. If the transactions table did not store `amount`, the ratio could not be computed for training rows, and the feature could not be used.
+2. Keep the function cheap and pure. It runs inside the latency budget of every request, so it should be simple arithmetic or a comparison (under about 1 ms), deterministic, and without calls to other systems. Anything heavy belongs in batch or streaming.
+3. Decide the missing-value result inside the function. Here the ratio is -1 when the average is missing, so both paths return the same value.
+
+Example code (fraud use case, `local/feature_repo/on_demand.py`):
 
 ```python
 def txn_request_features(inputs: pd.DataFrame) -> pd.DataFrame:
@@ -104,8 +138,6 @@ def txn_request_features(inputs: pd.DataFrame) -> pd.DataFrame:
     out["is_foreign_txn"] = (inputs["txn_country"] != inputs["home_country"]).astype("int64")
     return out
 ```
-
-Keep on-demand UDFs pure, fast (<1 ms), deterministic, dependency-light.
 
 ## 5. Orchestration and backfills
 

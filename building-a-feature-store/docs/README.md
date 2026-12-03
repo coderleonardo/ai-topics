@@ -32,6 +32,7 @@ Theory (00–09), framework (10), tools (11) and the running example (12). The t
 | How does the point-in-time join pick a value? Two worked examples | [05 §3](05-point-in-time-correctness.md#3-the-as-of-join-training) |
 | How does inference differ from training data? | [05 §1](05-point-in-time-correctness.md#1-two-moments-inference-and-training) |
 | Batch, streaming or on-demand: which mode for a feature? | [04 §1](04-transformations.md#1-three-transformation-modes) |
+| What is an on-demand feature, and why is it never stored? | [04 §4](04-transformations.md#4-on-demand-transformations) |
 | Which window type (tumbling, sliding, rolling)? | [04 §2](04-transformations.md#2-aggregations-and-time-windows) |
 | How do label-derived features avoid leakage? | [04 §3](04-transformations.md#3-writing-transformations-that-are-leak-free) |
 | Does the online store keep data, and for how long? | [06 §2](06-storage-offline-online.md#what-it-stores-and-for-how-long) |

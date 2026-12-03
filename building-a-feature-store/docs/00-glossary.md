@@ -19,7 +19,7 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Transformation | Logic that turns raw data into feature values: batch, streaming or on-demand. | Upstream pipeline / `OnDemandFeatureView` | `AggregationFunction`, `CustomUDF`, UC Python UDF |
 | Batch feature | Computed on a schedule from data at rest (hourly, daily). | `FeatureView` over a `FileSource` | Feature table refreshed by a job / `CronSchedule` |
 | Streaming feature | Computed continuously from events (seconds to minutes fresh). | `PushSource` + `FeatureView` | `StreamSource` + `StreamingMode` |
-| On-demand (real-time) feature | Computed at request time from request data, optionally combined with stored features. | `@on_demand_feature_view` | `FeatureFunction` / `CustomUDF` + `RequestSource` |
+| On-demand (real-time) feature | Computed at request time because an input exists only in the request, usually combined with stored features. Never stored; the same function recomputes it for training. | `@on_demand_feature_view` | `FeatureFunction` / `CustomUDF` + `RequestSource` |
 | Offline store | Historical, append-mostly store of all feature values, used for training and batch scoring. | `offline_store` (file, BigQuery, Snowflake…) | Delta tables in Unity Catalog |
 | Online store | Low-latency key-value store holding the latest value per entity, used for real-time inference. | `online_store` (Redis, SQLite, DynamoDB…) | Databricks Online Feature Store (Lakebase) |
 | Materialization | Copying the latest feature values from offline to online store. | `feast materialize(-incremental)` | `publish_table` / `materialize_features` |
@@ -30,5 +30,6 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Backfill | Computing feature values for historical periods (new feature, bug fix). | Re-run pipeline + re-materialize | Re-run job / `backfill` APIs |
 | Registry | Catalog of feature definitions and metadata (owners, tags, lineage). | `registry.db` / SQL registry | Unity Catalog |
 | Lineage | Graph of how sources → features → models → endpoints relate. | Feast UI | UC lineage graph |
+| PII (personally identifiable information) | Data that identifies a person, directly (name, email, document number, card number) or when combined with other data (birth date plus postal code, precise location). Features built from it need a tag, restricted access, and usually a hashed or bucketed version instead of the raw value (e.g. age band instead of birth date). | `tags` on entities and feature views (e.g. `pii: "true"`) | Unity Catalog tags, column masks and row filters |
 | Freshness | Time between a real-world event and its availability as a feature. | n/a | n/a |
 | Drift | Change in the statistical distribution of features or predictions over time. | Evidently (external) | Lakehouse Monitoring / data profiling |

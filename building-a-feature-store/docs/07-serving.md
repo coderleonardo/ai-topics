@@ -6,24 +6,54 @@ The serving layer hides the logic and processing behind a feature and gives ever
 
 ## 1. Four serving paths
 
+There are three ways to read features, and a fourth step that adds computed features on top of them. Two read the offline store and serve training and batch scoring. One reads the online store and serves real-time inference. On-demand features are computed by the same functions in all three.
+
 ```mermaid
 flowchart LR
-    subgraph OFFLINE["Offline (SDK, notebook-friendly)"]
-        H["① Historical retrieval<br/>entity_df + ts → PIT feature matrix"] --> TRAIN[Training]
-        BS["② Batch scoring<br/>latest or as-of features for many keys"] --> PRED[(Predictions table)]
+    OFF[("Offline store<br/>all values, with timestamps")]
+    ON[("Online store<br/>latest value per entity")]
+    REQ[/"Request data<br/>online: the live request<br/>offline: request data stored<br/>with each historical row"/]
+
+    subgraph OFFLINE["Offline paths: SDK, minutes"]
+        H["① Historical retrieval<br/>keys + one timestamp per row<br/>→ point-in-time join"]
+        BS["② Batch retrieval<br/>many keys, as of the scoring time"]
     end
-    subgraph ONLINE["Online (API, low latency)"]
-        OL["③ Online lookup<br/>keys → latest vector"] --> MODEL[Model service]
-        OD["④ On-demand compute<br/>request data + stored features"] --> MODEL
+
+    subgraph ONLINE["Online path: API, milliseconds"]
+        OL["③ Online lookup<br/>keys → latest values"]
     end
+
+    ODF{{"④ On-demand functions<br/>same code in every path"}}
+
+    OFF --> H --> TRAIN[Training set]
+    OFF --> BS --> PRED[(Predictions table)]
+    ON --> OL --> MODEL[Real-time model service]
+    REQ --> ODF
+    ODF -. adds computed features .-> H
+    ODF -.-> BS
+    ODF -.-> OL
 ```
 
-| Path | Input | Output | Latency | Used for |
-|---|---|---|---|---|
-| ① Historical | entity df (keys, timestamps, labels) | one row per input row, PIT-correct | minutes | training, backtests |
-| ② Batch | list of keys (+ "as of") | feature matrix | minutes | nightly scoring |
-| ③ Online | entity keys | one feature vector | < 10 ms | real-time inference |
-| ④ On-demand | keys + request payload | vector incl. computed features | +< 1 ms | real-time inference |
+How to read it: solid arrows are reads, from a store through a path to a consumer. The dotted arrows show the on-demand functions plugging into each path; [04 §4](04-transformations.md#4-on-demand-transformations) follows one value, `amount_vs_avg_30d_ratio`, through training and real-time inference.
+
+| Path | Reads | Input | Output | Latency | Used for |
+|---|---|---|---|---|---|
+| ① Historical retrieval | offline store | one row per prediction to rebuild: keys, prediction timestamp, label | the same rows with each feature as it was at that timestamp ([05 §3](05-point-in-time-correctness.md#3-the-as-of-join-training)) | minutes | training, backtests |
+| ② Batch retrieval | offline store | a list of keys and one scoring time | one feature row per key, as of the scoring time | minutes | scheduled scoring (e.g. a daily churn list) |
+| ③ Online lookup | online store | the keys of one request | one feature vector with the latest values | under 10 ms | real-time inference |
+| ④ On-demand compute | no store: the request plus the values from ①, ② or ③ | request payload (online) or historical request data (offline) | the computed features, added to the row or vector | under 1 ms extra online | all three paths |
+
+### Where each feature comes from, in training and in real-time inference
+
+Real-time inference never reads the offline store. Training reads everything from the offline store, and real-time inference reads everything from the online store. Every stored feature reaches both stores, in one of two ways, and on-demand features are not stored at all:
+
+| Feature type | How it reaches training (offline store) | How it reaches real-time inference (online store) |
+|---|---|---|
+| Batch (e.g. `amount_avg_30d`) | the batch job appends it | materialization copies the latest value from offline ([06 §3](06-storage-offline-online.md#3-materialization)) |
+| Streaming (e.g. `txn_count_10m`) | the stream processor appends it | the stream processor overwrites the latest value directly |
+| On-demand (e.g. `amount_vs_avg_30d_ratio`) | not stored: recomputed by the same function from the offline values and the request data kept with each row ([04 §4](04-transformations.md#4-on-demand-transformations)) | not stored: computed at request time from the online values and the request payload |
+
+Both stores hold the same values for the same key and time, so the model sees at inference what it saw in training. Batch scoring is the exception that reads the offline store at prediction time: it runs a point-in-time read as of the scoring time, with no online store involved ([05 §1](05-point-in-time-correctness.md#1-two-moments-inference-and-training)).
 
 ## 2. Real-time inference flow
 

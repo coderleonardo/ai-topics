@@ -4,3 +4,5 @@
 django_template/
 # Apps the agent generates
 projects/
+# Original tutorial (Alexey Grigorev); Build-Your-Own-Coding-Agent.md is the version for this folder
+Build-Your-Own-Coding-Agent.docx

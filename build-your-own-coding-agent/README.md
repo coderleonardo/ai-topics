@@ -4,7 +4,7 @@ A small Lovable/Bolt-style coding agent: give it one prompt like "todo list" and
 
 ## Acknowledgment
 
-This folder implements **[Alexey Grigorev](https://github.com/alexeygrigorev)'s** tutorial *Build Your Own Coding Agent* (the `Build-Your-Own-Coding-Agent.docx` saved here), from his course [AI Engineering Buildcamp: From RAG to Agents](https://maven.com/alexey-grigorev/from-rag-to-agents). The approach, the `AgentTools` class, the system prompt, the [Django template](https://github.com/alexeygrigorev/django_template) and the [toyaikit](https://pypi.org/project/toyaikit/) library are all his. His original code is in [alexeygrigorev/workshops/coding-agent](https://github.com/alexeygrigorev/workshops/tree/main/coding-agent). Thank you, Alexey, for sharing it openly.
+This folder implements **[Alexey Grigorev](https://github.com/alexeygrigorev)'s** tutorial *Build Your Own Coding Agent*, from his course [AI Engineering Buildcamp: From RAG to Agents](https://maven.com/alexey-grigorev/from-rag-to-agents). The approach, the `AgentTools` class, the system prompt, the [Django template](https://github.com/alexeygrigorev/django_template) and the [toyaikit](https://pypi.org/project/toyaikit/) library are all his. His original code is in [alexeygrigorev/workshops/coding-agent](https://github.com/alexeygrigorev/workshops/tree/main/coding-agent). Thank you, Alexey, for sharing it openly.
 
 ## What's different from the tutorial
 
@@ -21,7 +21,7 @@ This folder implements **[Alexey Grigorev](https://github.com/alexeygrigorev)'s*
 
 | Path | Description |
 |---|---|
-| `Build-Your-Own-Coding-Agent.docx` | The original tutorial by Alexey Grigorev. |
+| `Build-Your-Own-Coding-Agent.md` | **Start here.** The tutorial, in the same structure as Alexey Grigorev's original, following the steps used in this folder (Groq, the `coding_agent/` package, the fixes). |
 | `notebooks/01-function-calling.ipynb` | Function calling from scratch on Groq: a joke tool, its JSON schema, running the call and sending the result back, then the same with toyaikit. |
 | `notebooks/02-coding-agent.ipynb` | The coding agent step by step: scaffold, tools, prompt, run. |
 | `coding_agent/config.py` | Groq connection (`GROQ_API_KEY`, `GROQ_MODEL` from `.env`), error handling and history trimming. |

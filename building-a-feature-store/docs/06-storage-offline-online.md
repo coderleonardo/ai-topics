@@ -1,37 +1,58 @@
 # 06. The Storage Layer: Offline and Online
 
-Feature stores persist feature data so the serving layer can retrieve it. Training and inference need opposite things, so there are almost always two stores.
+Feature stores persist feature data so the serving layer can retrieve it. Training and inference need opposite things. Training needs the full history, to rebuild what every feature looked like at many past moments. Real-time inference needs the current value of a few features for one entity, in milliseconds. No single database does both well, so there are almost always two stores.
 
 ```mermaid
 flowchart LR
-    T[Transformations] -->|append timestamped rows| OFF[("OFFLINE STORE<br/>Delta / Parquet / BigQuery / Snowflake<br/>months–years of history<br/>columnar, scan-optimized")]
-    OFF -->|"materialization<br/>(latest value per key)"| ON[("ONLINE STORE<br/>Redis / DynamoDB / Cassandra / Lakebase<br/>latest value only<br/>key-value, lookup-optimized")]
-    STREAM[Streaming pipeline] -->|upsert| ON
-    STREAM -->|append log| OFF
-    OFF --> TR[Training · batch scoring · analysis]
-    ON --> RT[Real-time inference &lt; 10 ms]
+    BATCH[Batch transformations] -->|"append every value<br/>(history)"| OFF[("OFFLINE STORE<br/>system of record<br/>all values, with timestamps<br/>Delta / Parquet / BigQuery / Snowflake")]
+    STREAM[Streaming transformations] -->|"append every value<br/>(history)"| OFF
+    STREAM -->|"overwrite the latest value"| ON[("ONLINE STORE<br/>derived copy<br/>latest value per entity<br/>Redis / DynamoDB / Lakebase")]
+    OFF -->|"materialization<br/>(copies the latest value per entity)"| ON
+    OFF -->|"scans and point-in-time joins<br/>seconds to minutes"| TR[Training · batch scoring · analysis]
+    ON -->|"lookup by entity key<br/>milliseconds"| RT[Real-time inference]
 ```
+
+How to read it: every computed value lands in the offline store, which keeps all of them. The online store gets only the latest value per entity, either copied from the offline store (materialization) or written directly by the streaming pipeline. Training and batch scoring read history from the offline store; real-time inference reads current values from the online store.
 
 ## 1. Offline store
 
-- Content: every feature value ever computed, with `entity_key`, `event_timestamp`, `created_timestamp`.
-- Access pattern: big scans plus as-of joins over millions of rows.
-- Implementation: reuse the existing lake/warehouse (S3 + Delta/Iceberg/Parquet, BigQuery, Snowflake, Redshift). Building a separate silo is an anti-pattern.
-- Layout tips: partition or cluster by date, cluster by entity key, keep history for at least the longest training horizon plus the longest window.
+The offline store is the history of every feature. Each time a feature is computed, a new row is added and the old rows stay. It answers the question "what was the value of this feature for this entity at time t?", which is what training sets and batch scoring need ([05](05-point-in-time-correctness.md)).
+
+Example (fraud use case), the card `c1` in the streaming view:
+
+| `card_id` | `event_timestamp` | `created_timestamp` | `txn_count_10m` |
+|---|---|---|---|
+| c1 | 09:00 | 09:00:02 | 1 |
+| c1 | 09:02 | 09:05:10 | 2 |
+| c1 | 09:04 | 09:04:01 | 3 |
+
+- Content: every feature value ever computed, one row per entity and event time, with the entity key, the event timestamp and the created timestamp ([03 §4](03-data-model.md#4-timestamps-the-most-important-columns)).
+- How it is read: by large scans and point-in-time joins over millions of rows, in seconds to minutes. Nobody reads a single row at request time.
+- Role: the system of record. If the online store is lost, it is rebuilt from here.
+- Implementation: reuse the lake or warehouse you already have (Delta, Iceberg or Parquet on S3, BigQuery, Snowflake, Redshift). A separate copy just for features adds cost and a second version of the truth.
+- Layout: partition by date and cluster by entity key, so a join reads only the dates and keys it needs. Keep history for at least the longest training period plus the longest feature window (a model trained on 12 months with a 30-day feature needs 13 months).
 
 ## 2. Online store
 
-- Content: only the latest value for each entity, a model of "the current state of the world".
-- Access pattern: `GET key → feature vector`, p99 in single-digit milliseconds, high QPS.
-- Consistency: usually eventually consistent. A few seconds of lag is fine for most ML.
-- Implementation: key-value or low-latency DBs (Redis, DynamoDB, Cassandra, Bigtable, Postgres/Lakebase).
-- Key design: `hash(feature_view, entity_key) → {feature: value, ..., _event_ts}`.
+The online store holds the current state: the latest value of each feature for each entity. It answers the question "what is the value of this feature for this entity now?", fast enough to sit inside a request with a latency budget.
+
+Example (fraud use case), the same card after the three writes above:
+
+| key | `txn_count_10m` | `event_timestamp` |
+|---|---|---|
+| c1 | 3 | 09:04 |
+
+- Content: one row per feature view and entity key, holding the latest feature values and their event timestamp. No history.
+- How it is read: by key. The service sends `c1` and gets back the feature vector, in a few milliseconds even for the slowest 1% of requests, at many requests per second.
+- Role: a derived copy for serving. Its values come from the offline store (materialization) or from the streaming pipeline.
+- Freshness: it can be a few seconds behind the latest event, because writes are applied asynchronously. For most models this is fine.
+- Implementation: key-value or low-latency databases (Redis, DynamoDB, Cassandra, Bigtable, Postgres or Lakebase).
 
 ### What it stores, and for how long
 
-The online store is a real database, not a cache in front of the offline store. It keeps the data, and real-time reads never go to the offline store. What it does not keep is history. For each feature view and entity key it holds one row: the latest feature values plus their event timestamp. A new value overwrites the old one (an upsert), and a write with an older event timestamp than the stored one is skipped.
+The online store is a real database, not a cache in front of the offline store. It keeps the data, and real-time reads never go to the offline store. What it does not keep is history: a new value overwrites the old one (an upsert), and a write with an older event timestamp than the stored one is skipped.
 
-Example (fraud use case), the card `c1` in the streaming view, after three events:
+The three writes for `c1` from the examples above, in the order they arrived:
 
 | Write | Event time | `txn_count_10m` | What the online store holds for `c1` afterwards |
 |---|---|---|---|
@@ -70,26 +91,67 @@ In this template: locally the online store is Redis, with no `key_ttl_seconds` a
 
 ## 3. Materialization
 
-The process that copies the latest values from offline to online.
+Materialization is the job that copies values from the offline store to the online store. It copies only the latest value of each entity, because the online store keeps no history ([§2](#2-online-store)). It usually runs on a schedule, right after the batch transformations that produce new offline rows. Streaming values that are written straight to the online store do not need it.
+
+Each run copies only what is new since the previous run. The feature store remembers, per feature view, up to which time it has already copied (the "materialized until" mark, kept in the registry). A run looks at the offline rows whose event time falls between that mark and the end time of the run, keeps the newest row for each entity, writes those rows to the online store, and moves the mark forward.
 
 ```mermaid
 sequenceDiagram
     participant SCH as Scheduler
     participant FS as Feature store
+    participant REG as Registry
     participant OFS as Offline store
     participant ON as Online store
-    SCH->>FS: materialize_incremental(end=now)
-    FS->>FS: read last materialized ts per feature view (registry)
-    FS->>OFS: SELECT latest row per key WHERE ts in (last, now]
-    OFS-->>FS: rows
-    FS->>ON: upsert (key → values, event_ts)<br/>skip if older than stored value
-    FS->>FS: update last materialized ts
+    SCH->>FS: 1. run materialization up to now
+    FS->>REG: 2. until when was this view already copied?
+    REG-->>FS: last mark (end of the previous run)
+    FS->>OFS: 3. rows with event time after the last mark, up to now
+    OFS-->>FS: the newest row per entity in that interval
+    FS->>ON: 4. write those rows (one per entity)<br/>skip a row older than what is already stored
+    FS->>REG: 5. move the mark to now
 ```
 
+Example (fraud use case), a daily batch view with the feature `amount_avg_30d` and three cards. The previous run finished at Nov 9 02:00, and the scheduler starts a new run at Nov 10 02:00.
+
+Offline store:
+
+| `card_id` | `event_timestamp` | `amount_avg_30d` | In the interval (Nov 9 02:00, Nov 10 02:00]? |
+|---|---|---|---|
+| c7 | Nov 9 01:00 | 80.00 | no, copied by the previous run |
+| c7 | Nov 9 12:00 | 85.00 | yes |
+| c7 | Nov 10 01:00 | 90.00 | yes, the newest for c7 |
+| c8 | Nov 9 18:00 | 40.00 | yes, the only one for c8 |
+| c9 | Nov 8 01:00 | 15.00 | no, copied two runs ago |
+
+Step by step:
+
+1. The scheduler starts the run with end time Nov 10 02:00.
+2. The registry says the view was copied until Nov 9 02:00.
+3. The offline store is read for the interval after Nov 9 02:00, up to Nov 10 02:00. Three rows fall in it, two for c7 and one for c8, and only the newest per card comes back: 90.00 for c7 and 40.00 for c8. The 85.00 row for c7 is not copied, since it would be overwritten right away.
+4. Those two rows are written to the online store.
+5. The registry mark moves to Nov 10 02:00. The next run starts from there.
+
+Online store, before and after the run:
+
+| `card_id` | Before | After | Why |
+|---|---|---|---|
+| c7 | 80.00 (Nov 9 01:00) | 90.00 (Nov 10 01:00) | newer value copied |
+| c8 | (missing) | 40.00 (Nov 9 18:00) | first value for this card |
+| c9 | 15.00 (Nov 8 01:00) | 15.00 (Nov 8 01:00) | no new row, value kept |
+
+The c9 row shows the point from [§2](#what-it-stores-and-for-how-long): materialization never removes a value. It only adds or overwrites.
+
 Modes:
-- Full (snapshot): rewrite everything. Simple, expensive. Use it for first loads and repairs.
-- Incremental: only rows newer than the last run (needs change tracking, e.g. CDF on Delta).
-- Continuous/streaming: sync on every change.
+
+| Mode | What it copies | When to use |
+|---|---|---|
+| Incremental | rows after the last mark, up to now (the example above) | the regular scheduled run |
+| Full (over a time range) | the newest row per entity over a range you choose, ignoring the mark | the first load, or rebuilding an online store that was wiped |
+| Continuous | each change as it happens, read from the table's change feed (e.g. Delta change data feed) | when a schedule is too slow but there is no streaming pipeline |
+
+One trap: the interval is based on the event time. A row that arrives late, with an event time before the last mark, is never picked up by an incremental run. If late data is common, rerun a full materialization over the affected range, or let the streaming path write those values.
+
+In this template, `make materialize` runs the incremental mode, `make materialize-full` the full mode, and the daily Prefect flow runs the incremental mode after the batch features are rebuilt.
 
 ## 4. Consistency between the stores
 

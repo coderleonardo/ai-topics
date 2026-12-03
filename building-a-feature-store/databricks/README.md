@@ -88,7 +88,7 @@ For when each part of the fraud use case runs (per request, per event, daily), s
 |---|---|---|
 | Entity / join key | `Entity(join_keys=["customer_id"])` | primary key column(s) / `entity=["customer_id"]` |
 | Event timestamp | `timestamp_field="event_timestamp"` | `timeseries_columns="event_timestamp"` / `TIMESERIES` key |
-| Feature view | `FeatureView` over `FileSource` | feature table (Path A) or Feature View (Path B) |
+| Feature view | `FeatureView` over `FileSource` (a table the DuckDB job computed) | feature table (Path A, the closest match: you compute it) or Feature View (Path B: Databricks computes it) |
 | Batch transformation | DuckDB SQL (`pipelines/build_features.py`) | Spark SQL (notebook 02) / `AggregationFunction` (notebook 03) |
 | Streaming feature | `PushSource` + `store.push()` | Structured Streaming + `fe.write_table` / `StreamSource` + `StreamingMode` |
 | On-demand feature | `@on_demand_feature_view` | UC Python function + `FeatureFunction` / `CustomUDF` |
@@ -107,6 +107,10 @@ For when each part of the fraud use case runs (per request, per event, daily), s
 | Monitoring | Evidently + freshness script | data profiling + inference tables + freshness notebook |
 
 ## 3. Two authoring paths
+
+Databricks has two objects for a group of features, and the difference is who computes the values. A feature table is data: a Delta table in Unity Catalog, with a primary key and a timestamp column, that your own job fills. A Feature View is a definition: you declare the source, entity, time column, aggregation and window, and Databricks generates and runs the pipelines that compute it.
+
+Watch the name: the local template's Feast `FeatureView` corresponds to a Databricks feature table (Path A), not to a Databricks Feature View. Like a feature table, it registers and serves a table that your pipeline (the DuckDB job) already computed; Feast never computes it.
 
 ```mermaid
 flowchart TD

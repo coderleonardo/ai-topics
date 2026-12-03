@@ -27,6 +27,39 @@ flowchart LR
 - Implementation: key-value or low-latency DBs (Redis, DynamoDB, Cassandra, Bigtable, Postgres/Lakebase).
 - Key design: `hash(feature_view, entity_key) → {feature: value, ..., _event_ts}`.
 
+### What it stores, and for how long
+
+The online store is a real database, not a cache in front of the offline store. It keeps the data, and real-time reads never go to the offline store. What it does not keep is history. For each feature view and entity key it holds one row: the latest feature values plus their event timestamp. A new value overwrites the old one (an upsert), and a write with an older event timestamp than the stored one is skipped.
+
+Example (fraud use case), the card `c1` in the streaming view, after three events:
+
+| Write | Event time | `txn_count_10m` | What the online store holds for `c1` afterwards |
+|---|---|---|---|
+| 1 | 09:00 | 1 | 1, event time 09:00 |
+| 2 | 09:04 | 3 | 3, event time 09:04 (the 1 is gone) |
+| 3 | 09:02 (late event) | 2 | 3, event time 09:04 (older write, skipped) |
+
+The offline store has all three rows. The online store has one.
+
+A value stays until one of three things happens:
+
+| How a value leaves | When | Default? |
+|---|---|---|
+| Overwritten | a newer value for the same key arrives (materialization or stream) | yes, the normal path |
+| Expired by the store | a storage expiry is configured, for example Feast's `key_ttl_seconds` for Redis, or the record TTL in SageMaker | no, opt-in |
+| Deleted | the feature view is removed, the store is torn down, or an entity is deleted on request (e.g. privacy) | explicit action |
+
+So by default a value has no time limit. If an entity stops producing events, the online store keeps its last value forever. In the fraud example, a card that made 5 transactions in a burst and then went quiet still shows `txn_count_10m = 5` a day later.
+
+Two details matter here:
+
+- The feature view TTL is not storage expiry. In Feast and Databricks the TTL (or `lookback_window`) is applied when the offline store is read. Feast's online read returns the stored value even when it is older than the TTL, and Databricks does not apply `lookback_window` online. The serving layer has to compare the value's event timestamp with the current time and treat an old value as missing ([03 §5](03-data-model.md#5-ttl-time-to-live), [§4](#4-consistency-between-the-stores)).
+- Storage expiry, when you configure it, does not always count from the same moment. Feast's Redis `key_ttl_seconds` restarts at each write to the key, so it measures time since the last write. SageMaker counts from the record's event time. Neither replaces the age check in serving, because deletion can lag and the limit is not per feature.
+
+Durability is a separate question from retention. Many online stores keep data in memory (Redis), and whether it survives a restart depends on how persistence is configured. This is acceptable because the online store is a derived copy: the offline store is the system of record, and a full materialization rebuilds the online store from it ([§3](#3-materialization)). Streaming-only values that were never written offline cannot be rebuilt this way, which is one more reason to write streams to both stores.
+
+In this template: locally the online store is Redis, with no `key_ttl_seconds` and no persistence volume. Values stay until overwritten, they are lost when the container is recreated, and `make materialize-full` rebuilds them (streaming values come back with the next events). The TTL is applied in serving (`FeatureFetcher` in `local/serving/app.py`). On Databricks the online store is Lakebase, a managed Postgres database that keeps the published rows and updates them from the source table on each sync.
+
 | Concern | Offline | Online |
 |---|---|---|
 | Size | TB–PB | GB (entities × features) |
@@ -83,6 +116,7 @@ flowchart TD
 - [ ] Offline store reuses the lake/warehouse; retention ≥ training horizon + max window.
 - [ ] Online store chosen for latency/QPS target; capacity estimated (entities × features × bytes).
 - [ ] Materialization schedule matches feature freshness; incremental where possible.
+- [ ] I know how long the online store keeps a value (until overwritten, unless expiry is configured) and whether it survives a restart.
 - [ ] TTL enforced consistently online and offline.
 
 Next: [07. Serving](07-serving.md)

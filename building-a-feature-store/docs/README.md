@@ -34,6 +34,7 @@ Theory (00–09), framework (10), tools (11) and the running example (12). The t
 | Batch, streaming or on-demand: which mode for a feature? | [04 §1](04-transformations.md#1-three-transformation-modes) |
 | Which window type (tumbling, sliding, rolling)? | [04 §2](04-transformations.md#2-aggregations-and-time-windows) |
 | How do label-derived features avoid leakage? | [04 §3](04-transformations.md#3-writing-transformations-that-are-leak-free) |
+| Does the online store keep data, and for how long? | [06 §2](06-storage-offline-online.md#what-it-stores-and-for-how-long) |
 | What is materialization, and is it only for batch? | [06 §3](06-storage-offline-online.md#3-materialization) |
 | What is a feature service, and how is it versioned? | [03 §6](03-data-model.md#6-feature-service--feature-spec) |
 | How do I avoid training-serving skew? | [07 §3](07-serving.md#3-rules-that-prevent-skew) |

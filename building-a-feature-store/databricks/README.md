@@ -1,6 +1,6 @@
 # Feature Store on Databricks: Step by Step
 
-This guide implements the [framework](../docs/10-framework-step-by-step.md) for the [fraud use case](../docs/12-use-case-fraud.md) on Databricks. Each step explains what the concept is, how Databricks implements it, what you run, what you should see, and what can go wrong. The code lives in [`notebooks/`](notebooks/). Requirements are in [`00-prerequisites.md`](00-prerequisites.md).
+This guide implements the [framework](../docs/10-framework-step-by-step.md) for the [fraud use case](../docs/12-use-case-fraud.md) on Databricks. Each step explains what the concept is, how Databricks implements it, what you run, what you should see, and what can go wrong. The code lives in [`notebooks/`](notebooks/). Each `.py` notebook (the Databricks source, the one you run and edit) has a `.ipynb` copy next to it, so you can read it with its cells on GitHub or in VS Code without Databricks. The copies aren't deployed by the bundle, and an edit to a `.py` file isn't reflected in its copy until the copy is regenerated. Requirements are in [`00-prerequisites.md`](00-prerequisites.md).
 
 This guide is built on the official [Databricks Feature Store documentation](https://docs.databricks.com/aws/en/machine-learning/feature-store/); the specific pages used are listed in [references](../references.md).
 

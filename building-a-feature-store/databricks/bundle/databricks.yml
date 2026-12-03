@@ -11,6 +11,10 @@ include: []
 sync:
   paths:
     - ../notebooks
+  # The .ipynb files next to each notebook are read-only copies for viewing outside Databricks
+  # (GitHub, VS Code). Don't deploy them: they'd clash with the .py notebooks of the same name.
+  exclude:
+    - "*.ipynb"
 
 variables:
   catalog:

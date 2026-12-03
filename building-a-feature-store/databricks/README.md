@@ -1,6 +1,6 @@
 # Feature Store on Databricks: Step by Step
 
-This guide implements the [framework](../docs/10-framework-step-by-step.md) for the [fraud use case](../docs/12-use-case-fraud.md) on Databricks. Each step explains what the concept is, how Databricks implements it, what you run, what you should see, and what can go wrong. The code lives in [`notebooks/`](notebooks/). Each `.py` notebook (the Databricks source, the one you run and edit) has a `.ipynb` copy next to it, so you can read it with its cells on GitHub or in VS Code without Databricks. The copies aren't deployed by the bundle, and an edit to a `.py` file isn't reflected in its copy until the copy is regenerated. Requirements are in [`00-prerequisites.md`](00-prerequisites.md).
+This guide implements the [framework](../docs/10-framework-step-by-step.md) for the [fraud use case](../docs/12-use-case-fraud.md) on Databricks. Each step explains what the concept is, how Databricks implements it, what you run, what you should see, and what can go wrong. The code lives in [`notebooks/`](notebooks/). Each `.py` notebook (the Databricks source, the one you run and edit) has a copy named `<notebook>_nb.ipynb` next to it (e.g. `02_feature_tables_nb.ipynb`), so you can read it with its cells on GitHub or in VS Code without Databricks. The `_nb` suffix avoids a name clash in Databricks, which drops the file extension: without it, `02_feature_tables.py` and `02_feature_tables.ipynb` would both become `02_feature_tables` in a Git folder. The copies aren't deployed by the bundle, and an edit to a `.py` file isn't reflected in its copy until the copy is regenerated. Requirements are in [`00-prerequisites.md`](00-prerequisites.md).
 
 This guide is built on the official [Databricks Feature Store documentation](https://docs.databricks.com/aws/en/machine-learning/feature-store/); the specific pages used are listed in [references](../references.md).
 
@@ -88,7 +88,7 @@ For when each part of the fraud use case runs (per request, per event, daily), s
 |---|---|---|
 | Entity / join key | `Entity(join_keys=["customer_id"])` | primary key column(s) / `entity=["customer_id"]` |
 | Event timestamp | `timestamp_field="event_timestamp"` | `timeseries_columns="event_timestamp"` / `TIMESERIES` key |
-| Feature view | `FeatureView` over `FileSource` | feature table (Path A) or Feature View (Path B) |
+| Feature view | `FeatureView` over `FileSource` (a table the DuckDB job computed) | feature table (Path A, the closest match: you compute it) or Feature View (Path B: Databricks computes it) |
 | Batch transformation | DuckDB SQL (`pipelines/build_features.py`) | Spark SQL (notebook 02) / `AggregationFunction` (notebook 03) |
 | Streaming feature | `PushSource` + `store.push()` | Structured Streaming + `fe.write_table` / `StreamSource` + `StreamingMode` |
 | On-demand feature | `@on_demand_feature_view` | UC Python function + `FeatureFunction` / `CustomUDF` |
@@ -107,6 +107,10 @@ For when each part of the fraud use case runs (per request, per event, daily), s
 | Monitoring | Evidently + freshness script | data profiling + inference tables + freshness notebook |
 
 ## 3. Two authoring paths
+
+Databricks has two objects for a group of features, and the difference is who computes the values. A feature table is data: a Delta table in Unity Catalog, with a primary key and a timestamp column, that your own job fills. A Feature View is a definition: you declare the source, entity, time column, aggregation and window, and Databricks generates and runs the pipelines that compute it.
+
+Watch the name: the local template's Feast `FeatureView` corresponds to a Databricks feature table (Path A), not to a Databricks Feature View. Like a feature table, it registers and serves a table that your pipeline (the DuckDB job) already computed; Feast never computes it.
 
 ```mermaid
 flowchart TD

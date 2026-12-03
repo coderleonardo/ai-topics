@@ -79,6 +79,16 @@ The table uses the fraud example. Other use cases have their own entities: user 
 
 A group of features that share entity + source + schedule, and therefore the same TTL. It is the unit of definition, computation, materialization, ownership and reuse.
 
+The two names come from different tools: Feast calls this object a feature view, and classic Databricks calls it a feature table. What really separates implementations is who computes the values:
+
+| | Who computes the values | What the feature store holds | Kind |
+|---|---|---|---|
+| Feast `FeatureView` | you, with your own pipeline (in this template, the DuckDB job) | a definition pointing to a table that already exists | virtual |
+| Databricks feature table | you, with your own Spark or SQL job | the table itself (Delta, with primary key and timestamp) | virtual |
+| Databricks Feature View | Databricks, from a declared source, entity, time column, aggregation and window | the definition, plus the pipelines it generates and runs | managed |
+
+Note the name trap: Feast's `FeatureView` is closer to a Databricks feature table than to a Databricks Feature View. In both, the feature store registers and serves values your pipeline produced; it never computes them. A Databricks Feature View knows the full logic, so it can backfill, update incrementally and expire windows by itself. See [02 §5](02-architecture-and-layers.md#5-architecture-patterns) for virtual vs managed and the [Databricks guide](../databricks/README.md#3-two-authoring-paths) for both paths in practice.
+
 Physical shape (offline):
 
 | customer_id | event_timestamp | txn_count_24h | amount_sum_24h | amount_avg_30d | created_timestamp |

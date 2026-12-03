@@ -12,9 +12,15 @@ Each top-level folder is a self-contained topic with its own notebooks/docs/code
 
 - **[`aws-genAI-with-bedrock/`](./aws-genAI-with-bedrock)** — Notes on building generative AI applications with Amazon Bedrock: foundation models, the Bedrock Runtime API, Knowledge Bases (RAG), Prompt Management, the Converse API (incl. tool use), and Bedrock Flows.
 
+- **[`build-your-own-coding-agent/`](./build-your-own-coding-agent)** — Alexey Grigorev's *Build Your Own Coding Agent* tutorial (from the AI Engineering Buildcamp course), saved as a `.docx`: function calling and file/shell tools, used to build a Lovable/Bolt-style agent that generates a Django app from one prompt.
+
 - **[`building-a-feature-store/`](./building-a-feature-store)** — A step-by-step template for designing and building a feature store, following one use case (credit-card fraud detection) from theory to code: concept docs (data model, transformations, point-in-time correctness, offline/online storage, serving, registry, monitoring) plus a phase-by-phase framework, a runnable local stack (Feast, DuckDB, Redis, FastAPI, MLflow, Prefect, Evidently, Docker), and a Databricks guide (Unity Catalog feature tables, Lakebase online store, Model Serving).
 
+- **[`building-knowledge-graph/`](./building-knowledge-graph)** — Builds a knowledge graph from Wikipedia articles about the Apollo program with Claude, adapted from Anthropic's Knowledge Graph cookbook: entity/relation extraction with Pydantic structured output, entity resolution, a `networkx` graph, hub-entity summaries, graph-grounded (GraphRAG-style) querying, and precision/recall/F1 evaluation.
+
 - **[`data-drift/`](./data-drift)** — Data drift in ML: what it is, how it differs from concept drift, prediction drift, training-serving skew, data quality, and outliers, and four hands-on techniques for detecting it (summary statistics, statistical tests, distance metrics, rule-based checks), each run against a shared synthetic dataset.
+
+- **[`fastapi/`](./fastapi)** — Notes and code from the *FastAPI do Zero* course: environment setup with uv, ruff and poethepoet, web-development basics, and CRUD routes for a users API with Pydantic schemas and pytest tests.
 
 - **[`how-transformers-work/`](./how-transformers-work)** — From-scratch notes and notebooks on transformer internals: language representations, tokenization, self-attention (Q/K/V, multi-head), Mixture of Experts, a real model walkthrough (Phi-3), and a full transformer block computed by hand.
 
@@ -22,4 +28,4 @@ Each top-level folder is a self-contained topic with its own notebooks/docs/code
 
 - **[`machine-learning/`](./machine-learning)** — Classical ML docs, notebooks, and from-scratch implementations: clustering, dimensionality reduction, statistical distributions, KNN, linear models, evaluation metrics, preprocessing, sampling, and SVMs.
 
-- **[`skills-utils/`](./skills-utils)** — Reusable [Claude Code Skills](https://docs.claude.com/en/docs/claude-code/skills), packaged so anyone can download and install them: `agentic-project-lifecycle` (a phase-by-phase framework for planning, building and refactoring agentic-AI projects) and `skill-manager` (bulk-installs skills from a GitHub repo and audits installed ones offline). The folder's [README](./skills-utils/README.md) also links third-party skills I use, such as [Research-Paper-Writing-Skills](https://github.com/Master-cai/Research-Paper-Writing-Skills).
+- **[`skills-utils/`](./skills-utils)** — Reusable [Claude Code Skills](https://docs.claude.com/en/docs/claude-code/skills), packaged so anyone can download and install them: `agentic-project-lifecycle` (a phase-by-phase framework for planning, building and refactoring agentic-AI projects) and `skill-manager` (bulk-installs skills from a GitHub repo and audits installed ones offline). See the folder's [README](./skills-utils/README.md) for install instructions.

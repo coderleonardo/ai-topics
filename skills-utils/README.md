@@ -13,10 +13,6 @@ A skill is just a folder with a `SKILL.md` (plus optional `references/`, `script
 
 Each folder has its own `README.md` (installation, usage, contents) and `LICENSE`.
 
-## Third-party skills I use (not checked in)
-
-- **`research-paper-writing`**: [Master-cai/Research-Paper-Writing-Skills](https://github.com/Master-cai/Research-Paper-Writing-Skills). Improves ML/CV/NLP paper writing: section structure, paragraph flow, claim-evidence alignment and reviewer-style self-review. Adapted from Prof. Peng Sida's open study notes. Install it from that repo.
-
 ## Layout
 
 The two folders have different shapes, so check where the `SKILL.md` lives before copying:

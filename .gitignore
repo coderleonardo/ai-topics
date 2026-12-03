@@ -228,3 +228,6 @@ how-transformers-work/.last_session.txt
 
 # Third-party reference repo (downloaded copy, not my own notes)
 amazon-bedrock-agent-samples-main/
+
+# Local copy of a third-party skill (https://github.com/Master-cai/Research-Paper-Writing-Skills)
+skills-utils/research-paper-writing-skill/

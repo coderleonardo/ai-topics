@@ -50,7 +50,13 @@ With the naive join the model learns "a high 30-day average means fraud". That p
 
 ## 3. The as-of join (training)
 
-The point-in-time join (also called as-of join) fixes this when the training set is built, with one rule. For each training row, take the most recent snapshot that already existed at the row's timestamp, and only if that snapshot is not older than the feature view's TTL. Formally: same key, the latest `feature_ts <= event_ts`, provided `feature_ts >= event_ts - ttl`. Otherwise the value is null. The TTL is relative to each training row's timestamp, not to the moment the query runs ([Feast: point-in-time joins](https://docs.feast.dev/getting-started/concepts/point-in-time-joins)).
+The point-in-time join (also called as-of join) fixes this when the training set is built, with one rule. For each training row, take the most recent snapshot that already existed at the row's timestamp, and only if that snapshot is not older than the feature view's TTL. Formally: same key, the latest `feature_ts <= event_ts`, provided `feature_ts >= event_ts - ttl`. Otherwise the value is null.
+
+> Please note that the TTL time is relative to each timestamp within the entity dataframe. TTL is not relative to the current point in time (when you run the query).
+>
+> [Feast: point-in-time joins](https://docs.feast.dev/getting-started/concepts/point-in-time-joins)
+
+In other words, every training row gets its own TTL window, `[event_ts - ttl, event_ts]`. Running the same query today or next year returns the same training set.
 
 Which timestamp goes into the training rows? The prediction time: the moment the model would have made this prediction in production, which is when the online store would have been read. Each training row stands in for one past prediction, so it must use only what was known at that moment. The prediction moment is defined with the use case (framework Phase 1, see the use-case card in [docs/12](12-use-case-fraud.md#1-use-case-card-phase-1)), and the timestamp key follows from it:
 
@@ -123,6 +129,55 @@ sequenceDiagram
     FS->>FS: run on-demand UDFs on joined rows
     FS-->>U: training dataframe (one row per spine row)
 ```
+
+### A second example: hourly driver stats (from the Feast docs)
+
+The [Feast documentation](https://docs.feast.dev/getting-started/concepts/point-in-time-joins) uses a ride-hailing example with the same mechanics on a shorter time scale. The tables below are adapted from it.
+
+The feature view is called `driver_hourly_stats`. Its entity is the driver (`driver_id`), its source writes one row per driver per hour (an hourly snapshot), it has two features, `trips_today` and `earnings_today`, and its TTL is 2 hours.
+
+Stored feature rows for driver 101 (the timestamp is the snapshot time):
+
+| timestamp | driver_id | trips_today | earnings_today |
+|---|---|---|---|
+| 2021-09-17 00:00:00 | 101 | 0 | 0.00 |
+| 2021-09-17 01:00:00 | 101 | 1 | 50.00 |
+| 2021-09-17 02:00:00 | 101 | 3 | 142.00 |
+| 2021-09-17 03:00:00 | 101 | 4 | 184.00 |
+| 2021-09-17 04:00:00 | 101 | 6 | 238.00 |
+| 2021-09-17 05:00:00 | 101 | 8 | 301.00 |
+
+The labels dataframe (the entity dataframe): one row per trip, with its timestamp and the label `trip_success`.
+
+| timestamp | driver_id | trip_success |
+|---|---|---|
+| 2021-09-16 23:00:00 | 101 | 0 |
+| 2021-09-17 01:15:30 | 101 | 1 |
+| 2021-09-17 04:32:45 | 101 | 0 |
+| 2021-09-17 05:43:10 | 101 | 1 |
+| 2021-09-17 16:26:17 | 101 | 0 |
+
+The join scans backward from each label's timestamp, at most 2 hours:
+
+| Label timestamp | Latest feature row at or before it | Age | Within 2 h? | trips_today | earnings_today |
+|---|---|---|---|---|---|
+| 09-16 23:00:00 | none (the first feature row is at 09-17 00:00) | n/a | n/a | null | null |
+| 09-17 01:15:30 | 01:00:00 | 15 min 30 s | yes | 1 | 50.00 |
+| 09-17 04:32:45 | 04:00:00 | 32 min 45 s | yes | 6 | 238.00 |
+| 09-17 05:43:10 | 05:00:00 | 43 min 10 s | yes | 8 | 301.00 |
+| 09-17 16:26:17 | 05:00:00 | 11 h 26 min 17 s | no | null | null |
+
+The resulting training set keeps one row per label, with the label's timestamp as the timestamp key:
+
+| timestamp | driver_id | trips_today | earnings_today | trip_success |
+|---|---|---|---|---|
+| 2021-09-16 23:00:00 | 101 | null | null | 0 |
+| 2021-09-17 01:15:30 | 101 | 1 | 50.00 | 1 |
+| 2021-09-17 04:32:45 | 101 | 6 | 238.00 | 0 |
+| 2021-09-17 05:43:10 | 101 | 8 | 301.00 | 1 |
+| 2021-09-17 16:26:17 | 101 | null | null | 0 |
+
+Two different reasons produce a null: the first label is older than every feature row (nothing existed yet), and the last one is more than 2 hours after the latest feature row (the value expired). The feature rows at 00:00, 02:00 and 03:00 are not used by any label, but they stay in the feature table. The fraud example above shows the same rule with daily snapshots and a 2-day TTL.
 
 ## 4. Sources of leakage beyond the join
 

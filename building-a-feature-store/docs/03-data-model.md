@@ -112,7 +112,7 @@ timeline
 
 How old a value may be before it is treated as missing.
 
-- Offline: in a PIT join, ignore values older than `event_ts − ttl`.
+- Offline: in a PIT join, ignore values older than `event_ts − ttl`. The TTL is counted back from each training row's timestamp, not from the moment the query runs ([docs/05 §3](05-point-in-time-correctness.md#3-the-as-of-join-training)).
 - Online: values older than the TTL should be treated as missing too. Not every online store enforces this, so check your tool.
 
 Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so one missed run does not blank out every feature, but a dead pipeline is noticed quickly.

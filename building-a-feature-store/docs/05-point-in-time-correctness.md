@@ -50,7 +50,7 @@ With the naive join the model learns "a high 30-day average means fraud". That p
 
 ## 3. The as-of join (training)
 
-The point-in-time join (also called as-of join) fixes this when the training set is built, with one rule. For each training row, take the most recent snapshot that already existed at the row's timestamp, and only if that snapshot is not older than the feature view's TTL. Formally: same key, the latest `feature_ts <= event_ts`, provided `feature_ts >= event_ts - ttl`. Otherwise the value is null.
+The point-in-time join (also called as-of join) fixes this when the training set is built, with one rule. For each training row, take the most recent snapshot that already existed at the row's timestamp, and only if that snapshot is not older than the feature view's TTL. Formally: same key, the latest `feature_ts <= event_ts`, provided `feature_ts >= event_ts - ttl`. Otherwise the value is null. The TTL is relative to each training row's timestamp, not to the moment the query runs ([Feast: point-in-time joins](https://docs.feast.dev/getting-started/concepts/point-in-time-joins)).
 
 Which timestamp goes into the training rows? The prediction time: the moment the model would have made this prediction in production, which is when the online store would have been read. Each training row stands in for one past prediction, so it must use only what was known at that moment. The prediction moment is defined with the use case (framework Phase 1, see the use-case card in [docs/12](12-use-case-fraud.md#1-use-case-card-phase-1)), and the timestamp key follows from it:
 

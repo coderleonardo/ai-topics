@@ -7,6 +7,10 @@ The two main sources are the *What is a Feature Store?* article and the Databric
 - *Data Lake vs. Cloud Data Warehouse: A Practical Guide for Data Scientists*, Databricks Staff (Databricks blog): https://www.databricks.com/blog/data-lake-vs-cloud-data-warehouse. Data lake (schema-on-read), cloud data warehouse (schema-on-write) and lakehouse; cited in `docs/01`.
 - *OLTP vs. OLAP: Escolhendo entre bancos de dados transacionais e analíticos*, Equipe da Databricks (Databricks blog, Portuguese): https://www.databricks.com/br/blog/oltp-vs-olap-choosing-between-transactional-and-analytical-databases. Transactional (OLTP) vs. analytical (OLAP) databases; cited in `docs/01`.
 
+## Other feature stores (read 2026-12-02)
+- Feast, point-in-time joins: https://docs.feast.dev/getting-started/concepts/point-in-time-joins. TTL relative to each entity dataframe timestamp; cited in `docs/05`.
+- Amazon SageMaker Feature Store, time to live: https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store-time-to-live.html. TTL as online storage expiry (`ExpiresAt = EventTime + TtlDuration`); cited in `docs/03`.
+
 ## Databricks (read 2026-12-01)
 - Databricks Feature Store (overview): https://docs.databricks.com/aws/en/machine-learning/feature-store/
 - Feature Views (declarative features): https://docs.databricks.com/aws/en/machine-learning/feature-store/feature-views

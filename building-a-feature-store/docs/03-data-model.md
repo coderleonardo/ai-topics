@@ -119,6 +119,8 @@ Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so on
 
 The TTL is not stored in the feature table, and it is set per feature view, not per feature. Features that need a different TTL usually belong in another view, because they are refreshed differently. Beware of a TTL of 0: in Feast it means no expiry at all, not "expires immediately". The table only needs a correct timestamp on every row. The TTL is declared in the definition that reads the table: the feature view in Feast, the `FeatureLookup` on Databricks.
 
+Note: another way to look at TTL is as storage expiry instead of a rule applied when reading. In [Amazon SageMaker Feature Store](https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store-time-to-live.html), the TTL is set on the feature group (or on each record) and expired records are hard-deleted from the online store, while the offline store keeps the history. The age is still measured from the record's event time (`ExpiresAt = EventTime + TtlDuration`), and deletion can take a while, so serving should still check the age itself.
+
 ### Step by step: building a feature table with a TTL
 
 The steps apply to any feature table built from snapshots; only the numbers come from the fraud example. The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42, from the raw transactions to the feature table (steps 1 to 4) and from the feature table to the training set (steps 5 and 6). It uses the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:

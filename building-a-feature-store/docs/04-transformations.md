@@ -4,21 +4,27 @@ Operational ML needs new data turned into feature values regularly, so models pr
 
 ## 1. Three transformation modes
 
+A feature is computed in one of three modes, depending on when its inputs are available and how fresh it must be. The diagram shows where each mode reads from and where it writes.
+
 ```mermaid
 flowchart TB
     subgraph B["Batch: data at rest"]
-        B1[(Lake / warehouse)] --> B2["Scheduled job<br/>(SQL, Spark, DuckDB)<br/>hourly / daily"] --> B3[(Offline store)]
-        B3 -->|materialize| B4[(Online store)]
+        direction LR
+        B1[(Lake / warehouse)] --> B2["Scheduled job<br/>(SQL, Spark, DuckDB)<br/>hourly / daily"] -->|append| B3[(Offline store)]
+        B3 -->|"materialize<br/>(copy the latest value)"| B4[(Online store)]
     end
     subgraph S["Streaming: data in motion"]
-        S1[[Event stream]] --> S2["Stream processor<br/>(Flink, Spark SS)<br/>windowed state"] --> S3[(Online store)]
-        S2 --> S4[(Offline store<br/>log for training)]
+        direction LR
+        S1[[Event stream]] --> S2["Stream processor<br/>(Flink, Spark Structured Streaming)<br/>windowed state"] -->|overwrite the latest value| S3[(Online store)]
+        S2 -->|append| S4[(Offline store)]
     end
     subgraph O["On-demand: data at request time"]
-        O1[/Request payload/] --> O3["UDF executed by the<br/>feature server / model"]
-        O2[(Stored features)] --> O3
+        direction LR
+        O1[/Request payload/] --> O3["Function run by the feature server<br/>at request time (and again at training)"]
+        O2[(Stored features<br/>read from the online store)] --> O3
         O3 --> O4[Feature value<br/>never stored]
     end
+    B ~~~ S ~~~ O
 ```
 
 | | Batch | Streaming | On-demand |
@@ -28,9 +34,31 @@ flowchart TB
 | Compute location | warehouse/Spark | stream engine | serving path (latency budget!) |
 | Typical features | 30-day averages, profiles, label-based rates | short-window counts, last event | ratios vs. request, distances, string matches |
 | Fraud example | `amount_avg_30d` | `txn_count_10m` | `amount_vs_avg_30d_ratio` |
-| Training data | Offline history | Logged stream output / backfill from batch | Same UDF re-run offline on historical inputs |
+| Training data | rows the job appended to the offline store | rows the stream appended to the offline store (or a batch backfill of the same logic) | the same function re-run on offline values and stored request data |
 
 Rule: use the cheapest mode that meets the freshness requirement. Ask "how much model lift does fresher data buy?" before going streaming.
+
+### Where each mode writes
+
+A streaming feature is not only appended. Each time an event arrives, the stream processor updates the feature and writes it to both stores:
+
+| Where | How | Why |
+|---|---|---|
+| Offline store | appends a new row with its timestamp | history, for training |
+| Online store | overwrites the latest value for that key | the current value, for real-time inference |
+
+Example (fraud use case), `txn_count_10m` for card `c1`:
+
+| Event | Offline store after the event | Online store after the event |
+|---|---|---|
+| 09:00 | 1 row: (09:00, 1) | 1 |
+| 09:04 | 2 rows: (09:00, 1), (09:04, 3) | 3 |
+
+The online write is the reason to stream at all. If the stream only appended to the offline store, the new value would wait for the next materialization run, hours later; writing straight to the online store makes it fresh within seconds. A batch feature takes the other route: the job appends to the offline store, and materialization copies the latest value to the online store ([06 §3](06-storage-offline-online.md#3-materialization)).
+
+The stream does not feed on-demand functions directly. An on-demand function takes the request payload plus stored features read from the online store, and a stored feature may have been written there by the stream or by materialization; the function cannot tell the difference ([§4](#4-on-demand-transformations)).
+
+In the fraud example one transaction plays two roles. As a request, it is scored right away, and its amount feeds the on-demand ratio. As an event, it is also published to the stream, which updates `txn_count_10m` for the next requests. Whether the current transaction counts in its own `txn_count_10m` must be the same in training and serving ([07 §3](07-serving.md#3-rules-that-prevent-skew), rule 4).
 
 ## 2. Aggregations and time windows
 
@@ -98,7 +126,7 @@ An on-demand feature is computed at the moment of the prediction because one of 
 
 Example (fraud use case): `amount_vs_avg_30d_ratio` is the amount of the transaction being scored divided by the customer's 30-day average amount.
 
-- `amount_avg_30d` is known in advance: a batch job computes it, and it is in both stores.
+- `amount_avg_30d` is known in advance: a batch job computes it, and materialization puts it in the online store.
 - `amount` is not: it exists only when the payment arrives, inside the request.
 
 So the ratio cannot be computed ahead of time. It is computed when the request arrives, by `amount / amount_avg_30d`.
@@ -141,6 +169,8 @@ def txn_request_features(inputs: pd.DataFrame) -> pd.DataFrame:
 
 ## 5. Orchestration and backfills
 
+The scheduled flow for a batch feature:
+
 ```mermaid
 flowchart LR
     CRON((Schedule)) --> EXT[Extract new raw data]
@@ -162,6 +192,7 @@ flowchart LR
 - [ ] Window semantics documented (type, length, inclusive/exclusive edges).
 - [ ] Label-derived features have an explicit label delay.
 - [ ] Pipelines are idempotent and backfillable.
-- [ ] On-demand UDFs are shared between training and serving.
+- [ ] Streaming features write to both stores.
+- [ ] On-demand functions are shared between training and serving.
 
 Next: [05. Point-in-time correctness](05-point-in-time-correctness.md)

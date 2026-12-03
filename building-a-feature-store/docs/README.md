@@ -37,6 +37,7 @@ Theory (00–09), framework (10), tools (11) and the running example (12). The t
 | Does the online store keep data, and for how long? | [06 §2](06-storage-offline-online.md#what-it-stores-and-for-how-long) |
 | What is materialization, and is it only for batch? | [06 §3](06-storage-offline-online.md#3-materialization) |
 | What is a feature service, and how is it versioned? | [03 §6](03-data-model.md#6-feature-service--feature-spec) |
+| At real-time inference, where does each feature come from? | [07 §1](07-serving.md#where-each-feature-comes-from-in-training-and-in-real-time-inference) |
 | How do I avoid training-serving skew? | [07 §3](07-serving.md#3-rules-that-prevent-skew) |
 | Where do I store features: by domain or by model? | [08 §6](08-registry-governance-lineage.md#6-where-to-store-features-domain-not-model) |
 | How do I open the registry, locally and on Databricks? | [08 §7](08-registry-governance-lineage.md#7-how-to-access-the-registry) |

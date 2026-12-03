@@ -11,8 +11,9 @@ include: []
 sync:
   paths:
     - ../notebooks
-  # The .ipynb files next to each notebook are read-only copies for viewing outside Databricks
-  # (GitHub, VS Code). Don't deploy them: they'd clash with the .py notebooks of the same name.
+  # The *_nb.ipynb files next to each notebook are read-only copies for viewing outside Databricks
+  # (GitHub, VS Code). The _nb suffix keeps their names distinct in a Git folder; the bundle
+  # still skips them, since only the .py notebooks are meant to run.
   exclude:
     - "*.ipynb"
 

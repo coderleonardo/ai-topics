@@ -47,16 +47,16 @@ Exit gate: sponsor agrees; first use case chosen.
 Goal: describe *exactly* when and how predictions are made.
 
 Activities
-- Define the prediction moment ("when a card transaction is authorized") and the latency budget (p99 < 50 ms).
-- Define the label and its latency (`is_fraud` is confirmed by chargeback up to ~7 days later).
-- Identify the entities and the join keys available in the request (`customer_id`, `merchant_id`).
-- Define request data (`amount`, `txn_country`, `channel`).
+- Define the prediction moment and the latency budget. It is either an event (real-time: "when a card transaction is authorized", p99 < 50 ms) or a schedule (batch: "every Monday for every customer", results by 06:00). This choice decides the timestamp key of the training rows and whether you need an online store.
+- Define the label and its latency (in fraud, `is_fraud` is confirmed by chargeback up to ~7 days later).
+- Identify the entities and the join keys available at prediction time (in fraud: `customer_id`, `merchant_id`).
+- Define request data, if any: values that only exist at prediction time (in fraud: `amount`, `txn_country`, `channel`).
 
 Deliverable: use-case card ([12](12-use-case-fraud.md) is the filled-in example).
 Exit gate: every join key exists in the request; label timing is known.
 
 ## Phase 2: Inventory data sources
-Goal: know where every input comes from and how fresh it is.
+Goal: know where every input comes from and how fresh it is. Example rows from the fraud use case:
 
 | Source | Type | Owner | Freshness | Event-time column | Access |
 |---|---|---|---|---|---|
@@ -69,13 +69,14 @@ Exit gate: each source has an event-time column and a known retention ≥ traini
 ## Phase 3: Design the feature catalog
 Goal: a reviewed list of features with exact semantics.
 
-Feature catalog template (one row per feature):
+Feature catalog template (one row per feature; the example row is from the fraud use case):
 
 | Feature | Entity | Source | Mode | Window / edge | Freshness | TTL | Null policy | Owner | PII |
 |---|---|---|---|---|---|---|---|---|---|
 | `amount_avg_30d` | customer | transactions | batch daily | `[D-30d, D)` | ≤ 24 h | 2 d | NaN → model handles | fraud-ds | no |
 
 Activities
+- Search the registry first: reuse existing features for the same entities before designing new ones ([08 §7](08-registry-governance-lineage.md#7-how-to-access-the-registry)).
 - Brainstorm from domain hypotheses. Each feature should come with a *reason* it might predict the label.
 - Choose the cheapest mode that meets freshness ([04](04-transformations.md)).
 - Group features into feature views (same entity + source + schedule).
@@ -114,7 +115,7 @@ Exit gate: unit tests pass; backfill complete; row counts reconcile with sources
 Goal: reproducible, leak-free training data.
 
 1. Register sources, entities, feature views (with TTL) in the registry.
-2. Build the entity spine (keys + event timestamps + labels).
+2. Build the entity spine: keys + prediction timestamps + labels ([05 §3](05-point-in-time-correctness.md#3-the-as-of-join-training)).
 3. Retrieve features with a PIT join ([05](05-point-in-time-correctness.md)).
 4. Split by time, train, and evaluate against a baseline without the new features.
 5. Log the model with its feature list (feature service) to the model registry.
@@ -122,7 +123,7 @@ Goal: reproducible, leak-free training data.
 Exit gate: PIT unit test passes; model beats baseline on the time-split validation set.
 
 ## Phase 7: Online store and materialization
-Goal: the latest values available within the latency budget.
+Goal: the latest values available within the latency budget. Skip this phase for a batch-only use case: batch scoring reads the offline store ([02 §5](02-architecture-and-layers.md#5-architecture-patterns)).
 
 1. Provision the online store and size it (entities × features × bytes × replication).
 2. Run the first full materialization, then schedule incremental runs aligned with feature freshness.
@@ -134,7 +135,7 @@ Exit gate: consistency check passes; lookup p99 within budget.
 ## Phase 8: Serving
 Goal: the model in production with the same features as in training.
 
-1. Build the inference path (service-side lookup or model-embedded lookup).
+1. Build the inference path: for real-time, service-side or model-embedded lookup; for batch, a scoring job that retrieves features as of the scoring time and writes a predictions table.
 2. Retrieve through the feature service (same list, same order).
 3. Apply the same null policy packaged with the model.
 4. Define fallbacks (missing keys, store down, timeouts).

@@ -73,9 +73,11 @@ Rules of thumb:
 - Use stable IDs (no emails or names). Use scalar types.
 - Composite keys are allowed but grow the key space quickly.
 
+The table uses the fraud example. Other use cases have their own entities: user and item (recommendations), store and product (demand forecasting), device (IoT), account (churn). The rules above apply to all of them.
+
 ## 3. Feature view / feature table
 
-A group of features that share entity + source + schedule. It is the unit of definition, computation, materialization, ownership and reuse.
+A group of features that share entity + source + schedule, and therefore the same TTL. It is the unit of definition, computation, materialization, ownership and reuse.
 
 Physical shape (offline):
 
@@ -110,22 +112,115 @@ timeline
 
 How old a value may be before it is treated as missing.
 
-- Offline: in a PIT join, ignore values older than `event_ts − ttl`.
+- Offline: in a PIT join, ignore values older than `event_ts − ttl`. The TTL is counted back from each training row's timestamp, not from the moment the query runs ([docs/05 §3](05-point-in-time-correctness.md#3-the-as-of-join-training)).
 - Online: values older than the TTL should be treated as missing too. Not every online store enforces this, so check your tool.
 
 Pick TTL ≈ schedule interval × 2. A daily feature gets a TTL of 2 days, so one missed run does not blank out every feature, but a dead pipeline is noticed quickly.
 
-### Example: two features, two TTLs
+The TTL is not stored in the feature table, and it is set per feature view, not per feature. Features that need a different TTL usually belong in another view, because they are refreshed differently. Beware of a TTL of 0: in Feast it means no expiry at all, not "expires immediately". The table only needs a correct timestamp on every row. The TTL is declared in the definition that reads the table: the feature view in Feast, the `FeatureLookup` on Databricks.
 
-The fraud model reads features with very different lifetimes. The rule is the same for both: compute the age of the latest value (`request time - event_timestamp`). If the age is within the TTL, use the value. Otherwise treat it as missing.
+Note: another way to look at TTL is as storage expiry instead of a rule applied when reading. In [Amazon SageMaker Feature Store](https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store-time-to-live.html), the TTL is set on the feature group (or on each record) and expired records are hard-deleted from the online store, while the offline store keeps the history. The age is still measured from the record's event time (`ExpiresAt = EventTime + TtlDuration`), and deletion can take a while, so serving should still check the age itself.
 
-Daily feature `amount_avg_30d` (view `customer_txn_stats`, TTL = 2 days) for customer 42. Snapshots exist for Nov 10 and Nov 11 at 00:00. The pipeline failed on Nov 12 and Nov 13, so there are no snapshots for those days (the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example)).
+### Step by step: building a feature table with a TTL
 
-| Request time | Latest snapshot | Age | Within 2 days? | Value used |
-|---|---|---|---|---|
-| Nov 11, 10:00 | Nov 11, 00:00 | 10 h | yes | 118.18 |
-| Nov 12, 18:00 | Nov 11, 00:00 | 1 d 18 h | yes | 118.18 (one missed run is tolerated) |
-| Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
+The steps apply to any feature table built from snapshots; only the numbers come from the fraud example. The walkthrough builds `customer_txn_stats.amount_avg_30d` for customer 42, from the raw transactions to the feature table (steps 1 to 4) and from the feature table to the training set (steps 5 and 6). It uses the same data as the [point-in-time example](05-point-in-time-correctness.md#worked-example). Two different times are involved, and in our code both columns happen to be called `event_timestamp`:
+
+| | Event time | Snapshot time |
+|---|---|---|
+| Belongs to | a raw transaction | a feature row |
+| Means | when the purchase happened | the moment the feature value becomes valid ("valid from") |
+| Example | t2 happened on Nov 10 at 09:30 | the Nov 10 snapshot is valid from Nov 10 at 00:00 |
+| Used for | deciding which transactions fall inside a window | the point-in-time join and the TTL check |
+
+Step 1. Start from the raw events. Each transaction has its own event time:
+
+| transaction_id | customer_id | event_timestamp (event time) | amount |
+|---|---|---|---|
+| (9 earlier purchases) | 42 | Oct 12 to Nov 8 | 350 in total |
+| t1 | 42 | Nov 9, 15:00 | 50 |
+| t2 | 42 | Nov 10, 09:30 | 900 |
+| t3 | 42 | Nov 13, 12:00 | 35 |
+
+Step 2. Choose the snapshot schedule and the window edges. Here: one snapshot per day at 00:00 UTC. The snapshot of day D summarizes the transactions whose event time is in `[D - 30 days, D)`, strictly before midnight. So the Nov 10 snapshot sees t1 but not t2, and the Nov 11 snapshot sees both.
+
+```mermaid
+gantt
+    title Snapshot of Nov 10 for customer 42
+    dateFormat YYYY-MM-DD HH:mm
+    axisFormat %b %d
+    section Window
+    transactions summarized, Oct 11 to Nov 10 00h00 :done, w, 2026-10-11 00:00, 2026-11-10 00:00
+    section Snapshot time
+    event_timestamp of the feature row, Nov 10 00h00 :milestone, m, 2026-11-10 00:00, 0d
+    section TTL
+    value usable until Nov 12 00h00 (TTL 2 days) :active, t, 2026-11-10 00:00, 2026-11-12 00:00
+```
+
+Step 3. Compute the feature rows. For each snapshot, the pipeline takes the transactions whose event time falls inside the window, aggregates them, and stamps the result with the snapshot time. On Nov 12 and Nov 13 the job failed, so those snapshots were never written:
+
+| Snapshot (snapshot time) | Window | Transactions inside (by event time) | amount_avg_30d |
+|---|---|---|---|
+| Nov 9, 00:00 | Oct 10, 00:00 to Nov 9, 00:00 | the 9 earlier purchases | 350 / 9 = 38.89 |
+| Nov 10, 00:00 | Oct 11, 00:00 to Nov 10, 00:00 | the 9 earlier purchases + t1 (Nov 9, 15:00) | 400 / 10 = 40.00 |
+| Nov 11, 00:00 | Oct 12, 00:00 to Nov 11, 00:00 | the 9 earlier purchases + t1 + t2 (Nov 10, 09:30) | 1,300 / 11 = 118.18 |
+| Nov 12, 00:00 | | job failed | not written |
+| Nov 13, 00:00 | | job failed | not written |
+
+The resulting feature table, as stored. The job ran a few minutes after midnight each day, which is why `created_timestamp` (when the row was written) differs from `event_timestamp` (the snapshot time):
+
+| customer_id | event_timestamp (snapshot time) | amount_avg_30d | created_timestamp |
+|---|---|---|---|
+| 42 | Nov 9, 00:00 | 38.89 | Nov 9, 00:05 |
+| 42 | Nov 10, 00:00 | 40.00 | Nov 10, 00:06 |
+| 42 | Nov 11, 00:00 | 118.18 | Nov 11, 00:05 |
+
+The transactions' own event times are gone from this table: they were only used to decide what goes into each window. If the job had run late, at 03:00, the rows would still be stamped 00:00, because the value describes the data before midnight regardless of when it was computed. Stamping the run time instead would make the value look fresher than it is.
+
+Step 4. Declare the TTL where the table is read. The table says which column is the snapshot time; the reading definition adds the TTL:
+
+| | Which column is the snapshot time | Where the TTL is set |
+|---|---|---|
+| Feast | the source's timestamp field (`event_timestamp`) | the feature view: `ttl` = 2 days (`local/feature_repo/features.py`) |
+| Databricks | the table's timeseries column (`event_timestamp`), set when the table is created (notebook 02) | each `FeatureLookup` used for training: `lookback_window` = 2 days (notebook 05) |
+
+In the Databricks lookup the two times meet: the training row's transaction event time is compared with the feature rows' snapshot time, and only snapshots within the lookback window qualify. The lookback window applies only when building training sets, so the online path needs its own staleness check.
+
+Step 5. Apply the TTL to each transaction. For a transaction at event time `t`, the value used is the latest snapshot with snapshot time `<= t`, if `t - snapshot time <= TTL` (2 days). Otherwise the value is missing. For the three transactions of step 1:
+
+| transaction_id | event time | latest snapshot <= event time | age | within 2 days? | amount_avg_30d |
+|---|---|---|---|---|---|
+| t1 | Nov 9, 15:00 | Nov 9, 00:00 | 15 h | yes | 38.89 |
+| t2 | Nov 10, 09:30 | Nov 10, 00:00 | 9.5 h | yes | 40.00 |
+| t3 | Nov 13, 12:00 | Nov 11, 00:00 | 2 d 12 h | no | missing (null) |
+
+Each transaction gets the value that existed when it happened: t1 does not see itself, t2 does not see the fraud it is, and t3 gets null instead of a stale average because two runs were missed.
+
+Step 6. Build the training set. Steps 3 and 5 involve two different tables, and only the second one is used to train:
+
+| | Feature table (step 3) | Training set (this step) |
+|---|---|---|
+| One row per | customer and snapshot day | labeled transaction |
+| TTL | not applied: rows are stored as computed | applied while the table is built |
+| Lifetime | permanent, in the offline store, shared by every model | created for one training run (Feast `get_historical_features`, Databricks `create_training_set`) |
+| Changes after the join? | no: the Nov 11 row stays, because later transactions need it | it is the output |
+
+The training set starts from the labeled transactions (the "spine"), known once the chargebacks are in. The point-in-time join with TTL from step 5 adds the stored feature, and the on-demand features are then computed on each joined row. Here `amount_vs_avg_30d_ratio = amount / amount_avg_30d`, with the sentinel -1 when the average is missing (see `local/feature_repo/on_demand.py`):
+
+| transaction_id | customer_id | event time (timestamp key) | amount | amount_avg_30d | amount_vs_avg_30d_ratio | is_fraud |
+|---|---|---|---|---|---|---|
+| t1 | 42 | Nov 9, 15:00 | 50 | 38.89 | 1.29 | 0 |
+| t2 | 42 | Nov 10, 09:30 | 900 | 40.00 | 22.50 | 1 |
+| t3 | 42 | Nov 13, 12:00 | 35 | null | -1.00 | 0 |
+
+The keys of the join are `customer_id` and the transaction's event time. Each event time is compared with the snapshot times of the feature table (latest snapshot time <= event time, within the TTL), so the snapshot time is used only during the join and is not a column of the training set. Each row stays a transaction, stamped with the moment the prediction would have been made.
+
+This is the table the model is trained on (in the real project it has all 16 features of `fraud_model_v1`, each joined with its own view's TTL). Every value in it is the value the model saw, or would have seen, at inference: t2's ratio of 22.50 is exactly what the scoring API computed on Nov 10 at 09:30 from the online store. See [docs/05](05-point-in-time-correctness.md#worked-example) for the same join from the training side.
+
+### Example: a daily and a streaming TTL
+
+The fraud model reads features with very different lifetimes, and the rule is the same for both: compute the age of the latest value (`request time - snapshot time`); if it is within the TTL, use the value, otherwise treat it as missing.
+
+For the daily feature, steps 5 and 6 already show both outcomes. One more case explains the 2-day choice: a request on Nov 12 at 18:00 would still get 118.18, because the Nov 11 snapshot is 1 d 18 h old. One missed run (Nov 12) is tolerated; two (Nov 12 and 13) are not, as t3 shows.
 
 Streaming feature `txn_count_10m` (view `customer_realtime`, TTL = 10 minutes). The stream processor last pushed `txn_count_10m = 6` at 09:30:00, at the end of a card-testing burst. No events have arrived since.
 

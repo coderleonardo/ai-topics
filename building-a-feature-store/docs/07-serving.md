@@ -27,6 +27,8 @@ flowchart LR
 
 ## 2. Real-time inference flow
 
+The steps are the same for any real-time model: receive the request, look up stored features by key, compute on-demand features, apply the training null policy, predict, log. The diagram shows them for the fraud example.
+
 ```mermaid
 sequenceDiagram
     autonumber
@@ -71,7 +73,7 @@ Latency budget example (p99 50 ms total): network 10 ms Â· feature lookup 5 ms Â
 What happens when the online store is down or a key is new (cold start)?
 - Return defaults (population means) and flag the prediction as degraded.
 - Never silently send zeros if the model wasn't trained that way.
-- Set timeouts. A late fraud score is often worse than a slightly worse score.
+- Set timeouts. In real-time decisions a late prediction is often worse than a slightly less accurate one (in fraud, the payment cannot wait).
 
 ## Checklist
 

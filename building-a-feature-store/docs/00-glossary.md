@@ -8,7 +8,10 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Feature value | A concrete value of a feature for an entity at a point in time (`customer 42 had 7 txns in the 24h before 2026-11-30 10:00`). | Row in offline/online store | Row in Delta / Lakebase table |
 | Entity | The business object a feature describes; identified by a join key (`customer_id`, `merchant_id`). | `Entity` | Primary key / `entity=[...]` |
 | Join key / primary key | Column(s) used to look up features for an entity. | `join_keys` | `primary_keys` / `PRIMARY KEY` constraint |
-| Event timestamp | When the feature value became true in the real world. Drives point-in-time joins. | `timestamp_field` | `timeseries_columns` / `TIMESERIES` key / `timeseries_column` |
+| Event timestamp | The time a row is valid from. For a raw event it is when the event happened; for a feature row computed as a snapshot it is the snapshot time, not the time of any event inside it. Drives point-in-time joins. | `timestamp_field` | `timeseries_columns` / `TIMESERIES` key / `timeseries_column` |
+| Snapshot | A feature row computed on a schedule that summarizes the data before its snapshot time (e.g. the daily value at 00:00 for the window `[D-30d, D)`). | Row in a batch `FeatureView` source | Row in a feature table with a timeseries column |
+| Prediction time (timestamp key) | The moment a prediction is made: when an event arrives (real-time) or the scoring date (batch). Training rows are keyed on it. | `event_timestamp` column of the entity dataframe | `timestamp_lookup_key` |
+| Entity dataframe (spine) | The training rows before features are added: entity keys, prediction time and label. | `entity_df` | `df` passed to `create_training_set` |
 | Created timestamp | When the row was written to storage. Used to deduplicate late or corrected rows. | `created_timestamp_column` | Delta commit version |
 | Feature view / feature table | A group of features that share entity, source and computation schedule. The unit of definition, materialization and reuse. | `FeatureView` | Feature table (Delta with PK) or Feature View (declarative) |
 | Feature service / feature spec | A named, versioned set of features consumed by one model. | `FeatureService` | `FeatureSpec` / training set lineage |
@@ -23,7 +26,7 @@ Terms used across the framework. They come from Feast, Tecton and Databricks, an
 | Point-in-time (PIT) join / as-of join | Joining each training example to the feature values that were known at or before its timestamp. Prevents leakage. | `get_historical_features` | `create_training_set` with `timestamp_lookup_key` / `timeseries_column` |
 | Data leakage | Using information during training that would not have been available at prediction time. | n/a | n/a |
 | Training-serving skew | Difference between the feature values a model saw in training and those it receives in production. | n/a | n/a |
-| TTL (time-to-live) | Maximum age of a feature value before it is treated as missing. | `ttl` on `FeatureView` | `lookback_window` (offline) |
+| TTL (time-to-live) | Maximum age of a feature value before it is treated as missing. Set per feature view, not per feature. In Feast a TTL of 0 means no expiry. | `ttl` on `FeatureView` | `lookback_window` (offline) |
 | Backfill | Computing feature values for historical periods (new feature, bug fix). | Re-run pipeline + re-materialize | Re-run job / `backfill` APIs |
 | Registry | Catalog of feature definitions and metadata (owners, tags, lineage). | `registry.db` / SQL registry | Unity Catalog |
 | Lineage | Graph of how sources → features → models → endpoints relate. | Feast UI | UC lineage graph |

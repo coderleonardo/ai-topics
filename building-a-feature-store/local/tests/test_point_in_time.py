@@ -1,4 +1,4 @@
-"""Serving (offline path): Feast point-in-time join must never return future values (docs/05 §5)."""
+"""Training (offline path): Feast point-in-time join must never return future values (docs/05 §6)."""
 
 from datetime import datetime, timedelta, timezone
 

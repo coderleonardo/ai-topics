@@ -55,6 +55,8 @@ flowchart LR
 
 ## 4. Lineage
 
+Lineage connects sources, feature views, feature services, models and endpoints. The graph for the fraud example:
+
 ```mermaid
 graph LR
     RAW1[(raw.transactions)] --> FV1[customer_txn_stats]

@@ -24,45 +24,75 @@ The two folders have different shapes, so check where the `SKILL.md` lives befor
 
 ## Installing a skill (Claude Code)
 
-Claude Code loads every folder in `~/.claude/skills/` that contains a `SKILL.md`. The steps below download only this `skills-utils` folder (not the rest of the `ai-topics` repo) and link the skills into place, so a `git pull` keeps them up to date.
+Claude Code loads every folder in its personal skills directory that contains a `SKILL.md`:
 
-### 1. Download only `skills-utils`
+| System | Skills directory |
+|---|---|
+| Linux, macOS | `~/.claude/skills/` |
+| Windows | `%USERPROFILE%\.claude\skills\` (for example `C:\Users\you\.claude\skills\`) |
+
+The steps below download only this `skills-utils` folder (not the rest of the `ai-topics` repo) and **link** a skill into that directory, so a `git pull` keeps it up to date. They use `agentic-project-lifecycle` as the example; for another skill, change the path to the folder that **contains** its `SKILL.md`, and keep the folder name (it must match the `name` in `SKILL.md`).
+
+**You need:** Claude Code, and Git 2.25 or newer (`git --version`).
+- Linux: install Git from your package manager, e.g. `sudo apt install git`.
+- macOS: run `xcode-select --install`, or `brew install git`.
+- Windows: install [Git for Windows](https://git-scm.com/download/win).
+
+### Linux and macOS
+
+Run in a terminal:
 
 ```bash
+# 1. Download only skills-utils
 git clone --filter=blob:none --sparse https://github.com/coderleonardo/ai-topics.git ~/claude-skills-src
 cd ~/claude-skills-src
 git sparse-checkout set skills-utils
-```
 
-### 2. Link the skills you want
-
-Link the folder that **contains** `SKILL.md`, and keep its name (it must match the `name` in `SKILL.md`):
-
-```bash
+# 2. Link the skill into Claude Code's skills directory
 mkdir -p ~/.claude/skills
 ln -s ~/claude-skills-src/skills-utils/agentic-project-lifecycle ~/.claude/skills/agentic-project-lifecycle
-ln -s ~/claude-skills-src/skills-utils/skills-installer-and-checker/skill-manager ~/.claude/skills/skill-manager
+
+# 3. Check: this should print the start of SKILL.md
+head -3 ~/.claude/skills/agentic-project-lifecycle/SKILL.md
 ```
 
-### 3. Use it
+**Update:** `cd ~/claude-skills-src && git pull`
 
-Restart Claude Code. The skill activates when a prompt matches its description, for example *"help me plan an agentic RAG project"*. You can also name it explicitly. Check that it's loaded by asking Claude *"what skills do you have?"*.
+**Uninstall:** `rm ~/.claude/skills/agentic-project-lifecycle` (no trailing `/`; this removes only the link, not the downloaded files)
 
-### Updating
+### Windows
 
-```bash
-cd ~/claude-skills-src && git pull
+Run in **PowerShell** (not as administrator):
+
+```powershell
+# 1. Download only skills-utils
+git clone --filter=blob:none --sparse https://github.com/coderleonardo/ai-topics.git "$HOME\claude-skills-src"
+cd "$HOME\claude-skills-src"
+git sparse-checkout set skills-utils
+
+# 2. Link the skill into Claude Code's skills directory (a junction needs no admin rights)
+New-Item -ItemType Directory -Force "$HOME\.claude\skills" | Out-Null
+New-Item -ItemType Junction -Path "$HOME\.claude\skills\agentic-project-lifecycle" -Target "$HOME\claude-skills-src\skills-utils\agentic-project-lifecycle"
+
+# 3. Check: this should print the start of SKILL.md
+Get-Content "$HOME\.claude\skills\agentic-project-lifecycle\SKILL.md" -TotalCount 3
 ```
 
-Because the skills are symlinked, Claude Code picks up the changes on its next start.
+**Update:** `cd "$HOME\claude-skills-src"; git pull`
 
-### Windows, or if you prefer copies
+**Uninstall:** `cmd /c rmdir "%USERPROFILE%\.claude\skills\agentic-project-lifecycle"` (removes only the junction, not the downloaded files)
 
-Copy instead of linking. You'll need to copy again after each `git pull`:
+If you'd rather not use a junction, copy the folder instead. You'll need to copy it again after each `git pull`:
 
-```bash
-cp -r ~/claude-skills-src/skills-utils/agentic-project-lifecycle ~/.claude/skills/
+```powershell
+Copy-Item -Recurse "$HOME\claude-skills-src\skills-utils\agentic-project-lifecycle" "$HOME\.claude\skills\"
 ```
+
+> The Windows commands haven't been tested on a Windows machine yet. If one fails, please open an issue with the error message.
+
+### Use it
+
+Restart Claude Code. The skill activates when a prompt matches its description, for example *"help me plan an agentic RAG project"* or *"is an agent the right tool for this?"*. You can also name it explicitly. To check it's loaded, ask Claude *"what skills do you have?"*.
 
 ### Only for one project
 

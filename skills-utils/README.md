@@ -11,7 +11,9 @@ A skill is just a folder with a `SKILL.md` (plus optional `references/`, `script
 | [`agentic-project-lifecycle/`](./agentic-project-lifecycle) | `agentic-project-lifecycle` | A phase-by-phase framework for planning, building or refactoring a generative-AI / agentic-AI project: discovery questions, "is an agent even the right tool?", evals and a baseline up front, durability, human-in-the-loop, security, deploy and handover. Produces a plan you approve before any code. Distilled from Ed Donner's course *AI FDE: The Forward Deployed Engineer & Agentic AI Architect*. |
 | [`skills-installer-and-checker/`](./skills-installer-and-checker) | `skill-manager` | Bulk-installs a configurable bundle of skills from a GitHub repo and runs a local, offline security audit on the skills already installed. |
 
-Each folder has its own `README.md` (installation, usage, contents) and `LICENSE`.
+Each skill has its own `LICENSE` and a longer description (usage, contents, testing). Skill folders don't contain a `README.md`, following Anthropic's skill guide, so that page lives outside the folder: [`docs/agentic-project-lifecycle.md`](./docs/agentic-project-lifecycle.md), and [`skills-installer-and-checker/README.md`](./skills-installer-and-checker/README.md) for `skill-manager`.
+
+Writing your own skill? See [HOW_TO_WRITE_A_SKILL.md](./HOW_TO_WRITE_A_SKILL.md), a summary of Anthropic's guide with a checklist.
 
 ## Layout
 

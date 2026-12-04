@@ -1,0 +1,19 @@
+[
+  {"query": "Help me plan a new AI agent that triages our support tickets", "should_trigger": true},
+  {"query": "I want to build a RAG system over our internal policy documents, where do I start?", "should_trigger": true},
+  {"query": "Is an LLM agent even the right tool for extracting fields from our invoices?", "should_trigger": true},
+  {"query": "Scope and architect an LLM feature that summarizes sales calls for our CRM", "should_trigger": true},
+  {"query": "We have a LangGraph agent in production that keeps making mistakes. Help me re-architect and harden it.", "should_trigger": true},
+  {"query": "my boss wants 'an AI agent for HR'. what questions should I ask before building anything?", "should_trigger": true},
+  {"query": "Plan the evals, guardrails and human-in-the-loop for the claims agent we're about to build", "should_trigger": true},
+  {"query": "quero criar um agente de IA para responder emails de clientes, me ajuda a planejar o projeto?", "should_trigger": true},
+  {"query": "Review this agentic app and tell me what's missing before we deploy it", "should_trigger": true},
+  {"query": "Design a multi-agent system for our research team's literature review workflow", "should_trigger": true},
+  {"query": "Fix this TypeError in my Python script", "should_trigger": false},
+  {"query": "Review this pull request for bugs", "should_trigger": false},
+  {"query": "What's the difference between GPT and Claude models?", "should_trigger": false},
+  {"query": "Write a SQL query that returns the top 10 customers by revenue", "should_trigger": false},
+  {"query": "Explain how attention works in transformers", "should_trigger": false},
+  {"query": "Plot the loss curve from this training log", "should_trigger": false},
+  {"query": "Rename this variable everywhere in the file", "should_trigger": false}
+]

@@ -1,5 +1,8 @@
 # agentic-project-lifecycle, an Agent Skill
 
+> This page lives outside the skill folder on purpose: Anthropic's skill guide says a
+> skill folder should not contain a `README.md`.
+
 A reusable [Agent Skill](https://agentskills.io) that guides a coding agent through
 planning, building or refactoring a generative-AI / agentic-AI project, from "should
 this even be an agent?" to handover. It makes the agent run discovery, ask the right
@@ -34,8 +37,9 @@ When you start (or review) an AI-agent / LLM / RAG project, the skill has the ag
 
 ## Install
 
-A skill is just a folder with a `SKILL.md`. Drop this folder into the skills directory your
-agent scans:
+See [Installing a skill](../README.md#installing-a-skill-claude-code) for the Claude Code
+steps. A skill is just a folder with a `SKILL.md`, so for other agents, drop the
+[`agentic-project-lifecycle/`](../agentic-project-lifecycle) folder into the skills directory they scan:
 
 - VS Code (GitHub Copilot) and the open Agent Skills convention: `.agents/skills/`
 - Claude Code: `.claude/skills/` (or your configured skills path)
@@ -75,8 +79,8 @@ approved.
 | `references/existing-project.md` | the agent | Assess, baseline, pin with tests and plan a refactor of an existing project |
 | `references/code-patterns.md` | the agent | Idiomatic code per phase |
 | `assets/PLAN_TEMPLATE.md` | the agent | The plan it fills in for your review |
-| `evals/evals.json` | maintainers | Test prompts, expected outputs and assertions |
-| `README.md` | you | This file |
+| `evals/evals.json` | maintainers | Functional tests: prompts, expected outputs and assertions |
+| `evals/trigger-evals.json` | maintainers | Triggering tests: prompts that should and shouldn't load the skill |
 | `LICENSE` | Licence | MIT |
 
 The `references/` and `assets/` files are loaded by the agent on demand
@@ -91,6 +95,12 @@ refund agent (the sample project is in `evals/files/refund-agent/`). Following t
 run each prompt in a fresh session with and without the skill, then check the output
 against its assertions. Re-run them after any change to `SKILL.md`.
 
+`evals/trigger-evals.json` checks that the skill loads at the right times. Run each `query`
+in a fresh session with the skill installed and record whether it loaded; it should load
+for every `"should_trigger": true` query and for none of the `false` ones. The target is at
+least 9 out of 10 of the positive queries. Re-run them after any change to the
+`description`.
+
 ## Stack assumptions
 
 The code patterns use an OpenAI-compatible model via `ChatOpenAI` (OpenRouter, Groq, etc.),
@@ -99,4 +109,4 @@ is reusable; adapt the libraries and the example domain (a claims agent) to your
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](../agentic-project-lifecycle/LICENSE).

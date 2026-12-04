@@ -38,6 +38,7 @@ Theory (00–09), framework (10), tools (11) and the running example (12). The t
 | How do label-derived features avoid leakage? | [04 §3](04-transformations.md#3-writing-transformations-that-are-leak-free) |
 | Does the online store keep data, and for how long? | [06 §2](06-storage-offline-online.md#what-it-stores-and-for-how-long) |
 | What is materialization, and is it only for batch? | [06 §3](06-storage-offline-online.md#3-materialization) |
+| Feature view vs feature service (Databricks: Feature View vs FeatureSpec)? | [03 §6](03-data-model.md#feature-view-vs-feature-service) |
 | What is a feature service, and how is it versioned? | [03 §6](03-data-model.md#6-feature-service--feature-spec) |
 | At real-time inference, where does each feature come from? | [07 §1](07-serving.md#where-each-feature-comes-from-in-training-and-in-real-time-inference) |
 | How do I avoid training-serving skew? | [07 §3](07-serving.md#3-rules-that-prevent-skew) |

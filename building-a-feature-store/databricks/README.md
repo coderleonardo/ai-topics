@@ -133,6 +133,20 @@ flowchart TD
 
 This guide's main path is A (notebooks 02 and 04–10), because every step is explicit and maps one-to-one to the local template. Notebook 03 shows Path B for the same features. Don't mix the two paths in one training set or feature spec.
 
+### Feature View vs FeatureSpec
+
+Both paths above produce features. A `FeatureSpec` consumes them: it is a named list, saved in Unity Catalog, of the features one consumer receives. It computes and stores nothing.
+
+| | Feature View (or feature table) | `FeatureSpec` |
+|---|---|---|
+| Question it answers | how is this feature computed? | which features does this consumer get? |
+| You declare | source, entity, time column, aggregation and window (or, for a feature table, you write the job) | `FeatureLookup`s on feature tables or Feature Views, plus `FeatureFunction`s for on-demand features |
+| Databricks does | runs the pipelines that compute and store the values | returns those features together, usually behind a Feature Serving endpoint |
+| Feast equivalent | `FeatureView` (+ your own pipeline) | `FeatureService` |
+| In this guide | notebooks 02 (feature tables) and 03 (Feature Views) | notebook 08: `fraud_features_spec` |
+
+In notebook 08, `fraud_features_spec` reads four feature tables (customer profile, customer stats, merchant risk, customer real-time) and two functions (`amount_vs_avg_30d_ratio`, `is_foreign_txn`), and `fraud-features-endpoint` serves that vector. For a model you don't create a `FeatureSpec` by hand: `fe.log_model(..., training_set=...)` packages the same kind of list inside the model, and Model Serving looks the features up automatically (Step 8). The general comparison is in [docs/03 §6](../docs/03-data-model.md#feature-view-vs-feature-service).
+
 ---
 
 ## 4. Step-by-step

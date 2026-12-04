@@ -275,6 +275,22 @@ Databricks has no object called a feature service. The same idea is split in two
 - Model Serving: `fe.log_model(..., training_set=...)` saves the feature lookups and functions used in training inside the model. The endpoint then fetches exactly those features automatically, so the model carries its own feature list.
 - Feature Serving (features without a model): `fe.create_feature_spec(name=..., features=[...])` creates a named, governed list in Unity Catalog. This is the closest equivalent to a Feast feature service.
 
+### Feature view vs feature service
+
+The two objects sit on opposite sides of the feature store. A feature view says how a group of features is produced; a feature service says which features a consumer receives.
+
+| | Feature view ([§3](#3-feature-view--feature-table)) | Feature service / feature spec |
+|---|---|---|
+| Question it answers | how is this feature computed and stored? | which features does this consumer get? |
+| Side | producer | consumer |
+| Scope | one group of features for one entity, with one source, schedule and TTL | a mix of views and entities, plus on-demand features |
+| Holds data? | yes: its values live in the offline and online stores | no: it is a list of names |
+| Used by | every model or team that needs those features | one model, endpoint or rules engine |
+| Feast | `FeatureView` | `FeatureService` |
+| Databricks | feature table or Feature View | `FeatureSpec`, or the feature list `fe.log_model` packages in the model |
+
+In the fraud example, the view `customer_txn_stats` produces `txn_count_24h` and `amount_avg_30d` for each customer. The service `fraud_model_v1` takes those two together with features from the merchant and streaming views and the on-demand ratio, and hands them to the model as one set. One view can feed many services, and one service reads many views. Deleting a service deletes no data, only a selection.
+
 The fraud example's service, with its 16 features, is described in [docs/12 §5](12-use-case-fraud.md#5-feature-service).
 
 ## 7. Naming conventions (adopt them as part of the framework)

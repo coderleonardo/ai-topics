@@ -1,6 +1,10 @@
 ---
 name: skill-manager
-description: Bulk-install a bundle of agent skills from a GitHub repo via `gh skill install`, and run a local, offline security audit that collects installed skills' SKILL.md/scripts into one file plus a ready-to-paste LLM audit prompt. Use when the user wants to install many skills at once from a skill collection repo, or wants to vet already-installed skills for malicious/risky code before trusting them.
+description: Bulk-install a bundle of agent skills from a GitHub repo via `gh skill install`, and run a local, offline security audit that collects installed skills' SKILL.md/scripts into one file plus a ready-to-paste LLM audit prompt. Use when the user wants to install many skills at once from a skill collection repo, or wants to vet already-installed skills for malicious/risky code before trusting them. Not for writing, editing or reviewing the design of a skill.
+compatibility: Claude Code or another local coding agent only (not Claude.ai). Needs bash, python3 and the GitHub CLI (gh) with a skill install extension; installing needs network access, auditing is offline.
+metadata:
+  author: coderleonardo
+  version: "1.0.0"
 ---
 
 # Skill Manager

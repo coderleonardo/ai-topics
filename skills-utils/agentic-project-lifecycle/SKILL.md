@@ -1,11 +1,11 @@
 ---
 name: agentic-project-lifecycle
-description: A phase-by-phase framework for planning, building and refactoring a generative-AI or agentic-AI project, from "is an agent the right tool?" to handover. Use when starting, scoping, planning or architecting an AI agent, LLM feature, RAG system or agentic application, or when refactoring, re-architecting or hardening an existing one. Runs discovery by asking questions, assesses an existing system against the phases, defines evals and a baseline up front, adds durability, security and human-in-the-loop, and produces a plan the human approves before any code. Not for routine code review, small bug fixes or debugging.
+description: A phase-by-phase framework for planning, building and refactoring a generative-AI or agentic-AI project, from "is an agent the right tool?" to handover. Use when starting, scoping, planning or architecting an AI agent, LLM feature, RAG system or agentic application, or when refactoring, re-architecting or hardening an existing one, e.g. "help me plan an AI agent", "I want to build a RAG system", "is an agent the right tool for this?", "scope this LLM feature" or "harden our existing agent". Runs discovery by asking questions, assesses an existing system against the phases, defines evals and a baseline up front, adds durability, security and human-in-the-loop, and produces a plan the human approves before any code. Not for routine code review, small bug fixes or debugging.
 license: MIT (see LICENSE)
 compatibility: Works in any skills-compatible coding agent. The code patterns assume Python with LangChain/LangGraph and Langfuse, and an OpenAI-compatible model provider.
 metadata:
   author: coderleonardo
-  version: "1.1"
+  version: "1.2"
   source: "Distilled from Ed Donner's course 'AI FDE: The Forward Deployed Engineer & Agentic AI Architect' (edwarddonner.com)"
 ---
 

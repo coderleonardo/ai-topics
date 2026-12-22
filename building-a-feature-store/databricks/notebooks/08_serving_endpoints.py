@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 08 · Real-time serving: Model Serving + Feature Serving  *(Framework phase 8, online path)*
 # MAGIC
@@ -40,10 +44,22 @@ import mlflow
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.serving import EndpointCoreConfigInput, ServedEntityInput
 
-w = WorkspaceClient()
 mlflow.set_registry_uri("databricks-uc")
-champion = mlflow.MlflowClient().get_model_version_by_alias(MODEL_NAME, "champion").version
-print(f"serving {MODEL_NAME} v{champion}")
+w = WorkspaceClient()
+
+# Only the Path B model exists; fraud_model (Path A) was never registered.
+MODEL = f"{FQ}.fraud_model_fv"
+client = mlflow.MlflowClient()
+
+try:
+    champion = client.get_model_version_by_alias(MODEL, "champion").version
+except Exception:
+    # No champion alias yet: promote the newest version (v2 = the re-logged model
+    # from the training-set fix) so later updates are a one-line alias move.
+    champion = str(max(int(mv.version) for mv in client.search_model_versions(f"name='{MODEL}'")))
+    client.set_registered_model_alias(MODEL, "champion", champion)
+
+print(f"serving {MODEL} v{champion}")
 
 # COMMAND ----------
 
@@ -51,9 +67,17 @@ print(f"serving {MODEL_NAME} v{champion}")
 
 # COMMAND ----------
 
-served = [ServedEntityInput(entity_name=MODEL_NAME, entity_version=str(champion),
+served = [ServedEntityInput(entity_name=MODEL, entity_version=str(champion),
                             workload_size="Small", scale_to_zero_enabled=True)]
 existing = {e.name for e in w.serving_endpoints.list()}
+existing
+
+# COMMAND ----------
+
+MODEL_ENDPOINT, served
+
+# COMMAND ----------
+
 if MODEL_ENDPOINT in existing:
     w.serving_endpoints.update_config_and_wait(name=MODEL_ENDPOINT, served_entities=served)
 else:

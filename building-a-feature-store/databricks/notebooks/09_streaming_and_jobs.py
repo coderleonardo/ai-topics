@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 09 · Streaming feature job + orchestration  *(Framework phases 5, 7, 11)*
 # MAGIC

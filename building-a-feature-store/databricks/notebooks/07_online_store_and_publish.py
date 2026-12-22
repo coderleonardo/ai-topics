@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 07 · Online store (Lakebase) + publishing feature tables  *(Framework phase 7)*
 # MAGIC

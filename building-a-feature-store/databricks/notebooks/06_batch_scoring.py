@@ -13,6 +13,15 @@
 # MAGIC Concept: the batch path uses the *same* feature definitions as training, so there is no
 # MAGIC re-implementation and no skew. Columns you *do* pass in `df` override the lookup for that
 # MAGIC feature (useful for what-if analysis).
+# MAGIC
+# MAGIC Which model: the `model_path` widget (notebook 00) picks `SERVING_MODEL@champion`.
+# MAGIC
+# MAGIC | `model_path` | Model | Where stored features come from | On-demand features |
+# MAGIC |---|---|---|---|
+# MAGIC | A | `fraud_model` (notebook 05) | as-of join on the Delta feature tables (offline store) | `FeatureFunction`s: ratio, z-score, is_foreign (need `amount`, `txn_country`) |
+# MAGIC | B | `fraud_model_fv` (notebook 03) | aggregations computed point-in-time from `raw_transactions` | `CustomUDF`s: ratio, z-score (need `amount`) |
+# MAGIC
+# MAGIC Batch scoring never reads the online store; that is only for real-time serving (notebook 08).
 
 # COMMAND ----------
 
@@ -45,7 +54,10 @@ batch_df.display()
 
 # COMMAND ----------
 
-model_uri = f"models:/{FQ}.fraud_model_fv/3"
+# batch_df carries the keys + timestamp (for the lookups) and the request fields amount, txn_country
+# (inputs of the on-demand functions). Both paths ignore the columns they don't use.
+model_uri = f"models:/{SERVING_MODEL}@champion"
+print("scoring with", model_uri)
 predictions = fe.score_batch(model_uri=model_uri, df=batch_df)
 
 # COMMAND ----------
@@ -54,8 +66,7 @@ predictions.display()
 
 # COMMAND ----------
 
-# predictions = fe.score_batch(model_uri=f"models:/{MODEL_NAME}@champion", df=batch_df)
-predictions = predictions.withColumn("scored_at", F.current_timestamp())
+predictions = predictions.withColumn("scored_at", F.current_timestamp()).withColumn("model_uri", F.lit(model_uri))
 display(predictions.select("transaction_id", "customer_id", "amount", "txn_country", "prediction").limit(20))
 
 # COMMAND ----------

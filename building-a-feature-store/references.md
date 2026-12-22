@@ -11,12 +11,13 @@ The two main sources are the *What is a Feature Store?* article and the Databric
 - Feast, point-in-time joins: https://docs.feast.dev/getting-started/concepts/point-in-time-joins. TTL relative to each entity dataframe timestamp; cited in `docs/05`.
 - Amazon SageMaker Feature Store, time to live: https://docs.aws.amazon.com/sagemaker/latest/dg/feature-store-time-to-live.html. TTL as online storage expiry (`ExpiresAt = EventTime + TtlDuration`); cited in `docs/03`.
 
-## Databricks (read 2026-12-01)
+## Databricks (read 2026-12-01; Feature Views pages re-read 2026-12-22)
 - Databricks Feature Store (overview): https://docs.databricks.com/aws/en/machine-learning/feature-store/
 - Feature Views (declarative features): https://docs.databricks.com/aws/en/machine-learning/feature-store/feature-views
 - Feature Views API reference: https://docs.databricks.com/aws/en/machine-learning/feature-store/feature-views-api-reference
 - Train with Feature Views: https://docs.databricks.com/aws/en/machine-learning/feature-store/train-with-declarative-features
 - Serve Feature Views: https://docs.databricks.com/aws/en/machine-learning/feature-store/serve-declarative-features
+- Materialize Feature Views (`materialize_features`, `StreamingMode`): https://docs.databricks.com/aws/en/machine-learning/feature-store/materialized-features
 - Feature tables in Unity Catalog: https://docs.databricks.com/aws/en/machine-learning/feature-store/uc/feature-tables-uc
 - Train models with feature tables: https://docs.databricks.com/aws/en/machine-learning/feature-store/train-models-with-feature-store
 - Point-in-time / time-series feature tables: https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series

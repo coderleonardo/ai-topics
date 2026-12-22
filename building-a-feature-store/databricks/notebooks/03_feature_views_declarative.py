@@ -24,23 +24,36 @@
 # MAGIC | Feature table (Delta + PK) | Feature (UC object) + materialized tables |
 # MAGIC | `FeatureLookup` / `create_training_set(feature_lookups=…)` | `create_training_set(features=…)` |
 # MAGIC | `publish_table` | `materialize_features(online_config=…)` |
+# MAGIC | `FeatureFunction` (UC UDF) | `RequestSource` + `CustomUDF` over a `FeatureViewSource` (same UC UDF) |
+# MAGIC
+# MAGIC Three kinds of feature in this notebook, and where each one's value comes from:
+# MAGIC
+# MAGIC | Kind | Example | Training (`create_training_set`) | Real-time serving |
+# MAGIC |---|---|---|---|
+# MAGIC | Aggregation (`DeltaTableSource`) | `fv_amount_avg_30d` | computed point-in-time from `raw_transactions` | read from the materialized online table (Lakebase) |
+# MAGIC | Request field (`RequestSource` + `ColumnSelection`) | `amount` | taken from the labeled DataFrame row | taken from the request payload |
+# MAGIC | On-demand (`CustomUDF` over `FeatureViewSource`) | `fv_amount_vs_avg_30d_ratio` | UC UDF on the row | same UC UDF, run by the endpoint per request |
 # MAGIC
 # MAGIC Note: Don't mix Feature Views with `FeatureLookup`/`FeatureFunction` in the same training set or
 # MAGIC feature spec. Pick one path per model.
 # MAGIC
-# MAGIC Requirements: serverless or DBR 17.0 ML+, `databricks-feature-engineering>=0.16.0`.
-# MAGIC Privileges: `CREATE FEATURE` on the schema (register), `READ FEATURE` (train), `MANAGE` (materialize).
+# MAGIC Run order: notebook 01 (source data, CDF), notebook 04 (the UC functions used by `CustomUDF`), then this one.
 # MAGIC
-# MAGIC > Verification status: constructors and `create_feature` / `create_training_set(features=…)` /
-# MAGIC > `log_model` follow the docs (checked 2026-12-01). The exact signatures of
-# MAGIC > `materialize_features`, `OfflineStoreConfig` and the import path of `CronSchedule` were not
-# MAGIC > confirmed in the docs we read. Check the
+# MAGIC Requirements: serverless (environment version 6+) or DBR 17.0 ML+, `databricks-feature-engineering>=0.18.0`
+# MAGIC (`CustomUDF` with `RequestSource` needs 0.17.0, `FeatureViewSource` needs 0.18.0).
+# MAGIC Privileges: `CREATE FEATURE` on the schema (register), `READ FEATURE` (train), `MANAGE` (materialize),
+# MAGIC `EXECUTE` on the UC functions.
+# MAGIC
+# MAGIC > Verification status: sections 1–5 were run end to end in a workspace (2026-12-22) with the aggregation
+# MAGIC > features only. The request and on-demand features (section 1b) follow the
 # MAGIC > [Feature Views API reference](https://docs.databricks.com/aws/en/machine-learning/feature-store/feature-views-api-reference)
-# MAGIC > before running section 5.
+# MAGIC > (checked 2026-12-22) but have not been run yet. Note: the docs don't show the `input_bindings` syntax
+# MAGIC > for `FeatureViewSource` upstream features. This notebook binds by feature name. If registration fails,
+# MAGIC > section 1b prints the error and the model trains without the derived features.
 
 # COMMAND ----------
 
-# MAGIC %pip install "databricks-feature-engineering>=0.16.0" --quiet
+# MAGIC %pip install "databricks-feature-engineering>=0.18.0" --quiet
 
 # COMMAND ----------
 
@@ -52,16 +65,23 @@ dbutils.library.restartPython()
 
 # COMMAND ----------
 
+import time
 from datetime import timedelta
 
 from databricks.feature_engineering import FeatureEngineeringClient
 from databricks.feature_engineering.entities import (
     AggregationFunction,
     Avg,
+    ColumnSelection,
     Count,
+    CustomUDF,
     DeltaTableSource,
     Feature,
+    FeatureViewSource,
+    FieldDefinition,
+    RequestSource,
     RollingWindow,
+    ScalarDataType,
     StddevSamp,
     Sum,
 )
@@ -134,21 +154,81 @@ merchant_features = [
 
 # COMMAND ----------
 
-registered = []
-for f in customer_features + merchant_features:
+def register(f):
     try:
-        registered.append(fe.register_feature(feature=f, catalog_name=CATALOG, schema_name=SCHEMA))
+        out = fe.register_feature(feature=f, catalog_name=CATALOG, schema_name=SCHEMA)
         print("registered", f.name)
+        return out
     except Exception as e:  # already exists → fetch it
         print(f"{f.name}: {e.__class__.__name__}: using existing definition")
-        registered.append(fe.get_feature(full_name=f"{FQ}.{f.name}"))
+        return fe.get_feature(full_name=f"{FQ}.{f.name}")
+
+
+# Aggregations: the only features that get materialized to the online store (section 5).
+AGG_NAMES = [f.name for f in customer_features + merchant_features]
+agg_registered = {f.name: register(f) for f in customer_features + merchant_features}
+
+# COMMAND ----------
+
+# MAGIC %md ## 1b. Request-time and on-demand features
+# MAGIC The aggregations above describe the customer's *past*. Fraud also depends on the transaction being
+# MAGIC scored, whose values exist only in the request. Feature Views model this with:
+# MAGIC - `RequestSource`: the schema of the request fields. `ColumnSelection("amount")` passes `amount`
+# MAGIC   through as a feature. In training it comes from the labeled DataFrame, online from the request payload.
+# MAGIC - `CustomUDF` over a `FeatureViewSource`: runs a UC Python function (notebook 04) on other features. Here
+# MAGIC   it combines the request `amount` with the stored `fv_amount_avg_30d` / `fv_amount_std_30d`. The
+# MAGIC   endpoint runs the same function per request, so training and serving don't diverge.
+# MAGIC
+# MAGIC These features are never materialized. Only their upstream aggregations are.
+# MAGIC `is_foreign_txn` is left to Path A because it needs `home_country`, a profile attribute that Path B
+# MAGIC would have to materialize from `raw_customers` (CDF off in this tutorial).
+
+# COMMAND ----------
+
+request_source = RequestSource(schema=[FieldDefinition(name="amount", data_type=ScalarDataType.DOUBLE)])
+amount_feature = register(Feature(
+    source=request_source,
+    function=ColumnSelection("amount"),  # training requires the feature name == the selected column
+    name="amount",
+    description="Transaction amount, from the request (RequestSource)",
+))
+
+on_demand_registered = []
+try:
+    avg_30d, std_30d = agg_registered["fv_amount_avg_30d"], agg_registered["fv_amount_std_30d"]
+    on_demand_registered = [
+        register(Feature(
+            source=FeatureViewSource(features=[amount_feature, avg_30d]),
+            function=CustomUDF(function_name=FN_AMOUNT_RATIO,
+                               input_bindings={"amount": "amount", "amount_avg_30d": "fv_amount_avg_30d"}),
+            name="fv_amount_vs_avg_30d_ratio",
+            description="amount / customer 30d average (UC UDF, computed per request)",
+        )),
+        register(Feature(
+            source=FeatureViewSource(features=[amount_feature, avg_30d, std_30d]),
+            function=CustomUDF(function_name=FN_AMOUNT_ZSCORE,
+                               input_bindings={"amount": "amount", "amount_avg_30d": "fv_amount_avg_30d",
+                                               "amount_std_30d": "fv_amount_std_30d"}),
+            name="fv_amount_zscore_30d",
+            description="(amount - avg) / std over the customer 30d window (UC UDF, computed per request)",
+        )),
+    ]
+except Exception as e:
+    print(f"WARNING: derived on-demand features not registered ({e.__class__.__name__}: {e}).\n"
+          "Check the CustomUDF/FeatureViewSource input_bindings syntax in the API reference. "
+          "The model will train with the aggregations + request amount only.")
+
+registered = list(agg_registered.values()) + [amount_feature] + on_demand_registered
 
 # COMMAND ----------
 
 # MAGIC %md ## 3. Point-in-time training set from Feature Views
-# MAGIC The labeled DataFrame must contain the entity columns, the timeseries column and the
-# MAGIC label. Databricks computes each aggregation as of each row's `event_timestamp`, which is
-# MAGIC the PIT guarantee.
+# MAGIC The labeled DataFrame must contain the entity columns, the timeseries column, every `RequestSource`
+# MAGIC column (`amount`) and the label. Databricks computes each aggregation as of each row's
+# MAGIC `event_timestamp` (the PIT guarantee), takes `amount` from the row, and runs the UDFs.
+# MAGIC Keys and timestamps are lookup columns, not model inputs, so they are excluded. `amount` must **not**
+# MAGIC be excluded: it is a request feature the model needs (an earlier run excluded it, so the model never
+# MAGIC saw the transaction being scored).
 
 # COMMAND ----------
 
@@ -173,7 +253,12 @@ display(labeled_df)
 
 # COMMAND ----------
 
-training_set = fe.create_training_set(df=labeled_df, features=registered, label=LABEL, exclude_columns=["customer_id", "merchant_id", "event_timestamp", "amount"])
+training_set = fe.create_training_set(
+    df=labeled_df,
+    features=registered,
+    label=LABEL,
+    exclude_columns=["customer_id", "merchant_id", "event_timestamp"],  # keep `amount`: request feature
+)
 training_df = training_set.load_df()
 display(training_df.limit(10))
 
@@ -206,9 +291,11 @@ class OrderSafeHGB(HistGradientBoostingClassifier):
         return super().predict(X)
 
 
-pdf = training_df.toPandas()  # .sort_values("event_timestamp")
+pdf = training_df.toPandas()
 X = pdf.drop(columns=[LABEL])
 y = pdf[LABEL]
+print("model inputs:", list(X.columns))  # expect the fv_* aggregations, amount and the fv_*_ratio/zscore
+assert "amount" in X.columns, "amount (request feature) is missing: check exclude_columns"
 model_fv = OrderSafeHGB(max_iter=300, learning_rate=0.05).fit(X, y)
 
 with mlflow.start_run(run_name="fraud_model_feature_views"):
@@ -217,8 +304,13 @@ with mlflow.start_run(run_name="fraud_model_feature_views"):
         artifact_path="model",
         flavor=mlflow.sklearn,
         training_set=training_set,
-        registered_model_name=f"{FQ}.fraud_model_fv",
+        registered_model_name=MODEL_NAME_FV,
     )
+
+client = mlflow.MlflowClient()
+latest = max(int(v.version) for v in client.search_model_versions(f"name='{MODEL_NAME_FV}'"))
+client.set_registered_model_alias(MODEL_NAME_FV, "champion", latest)
+print(f"{MODEL_NAME_FV} v{latest} -> @champion  (notebooks 06/08 serve it with model_path=B)")
 
 # COMMAND ----------
 
@@ -228,24 +320,18 @@ with mlflow.start_run(run_name="fraud_model_feature_views"):
 # MAGIC micro-batch pipeline over the source's CDF (enabled in notebook 01), so aggregates update
 # MAGIC both when new events arrive and when old events age out of the window. No `offline_config` —
 # MAGIC `create_training_set` already computes point-in-time values directly from the source.
-# MAGIC Requires the online store from notebook 07 (`fe.create_online_store`). Features from the same
-# MAGIC source should be materialized in one call.
+# MAGIC Only the aggregations are materialized: `RequestSource`, `FeatureViewSource` and `CustomUDF` features
+# MAGIC can't be, because the endpoint computes them per request. The online store is the same Lakebase store
+# MAGIC notebook 07 uses for Path A; this cell creates it only if it doesn't exist yet.
 
 # COMMAND ----------
 
-registered = fe.list_features(catalog_name=CATALOG, schema_name=SCHEMA)
+# Fetch by name (works after a Python restart, and skips the request/on-demand features).
+to_materialize = [fe.get_feature(full_name=f"{FQ}.{name}") for name in AGG_NAMES]
 
-# COMMAND ----------
-
-print("Creating the online store")
-fe.create_online_store(
-    name=ONLINE_STORE,
-    capacity="CU_2",  # options: "CU_1", "CU_2", "CU_4", "CU_8"
-)
-
-# COMMAND ----------
-
-online_store = fe.get_online_store(name=ONLINE_STORE)
+if ONLINE_STORE not in {s.name for s in fe.list_online_stores()}:
+    print("Creating the online store")
+    fe.create_online_store(name=ONLINE_STORE, capacity="CU_2")  # options: "CU_1", "CU_2", "CU_4", "CU_8"
 
 # COMMAND ----------
 
@@ -268,7 +354,7 @@ if RUN_MATERIALIZATION:
     from databricks.feature_engineering.entities import OnlineStoreConfig, StreamingMode
 
     fe.materialize_features(
-        features=registered,
+        features=to_materialize,
         online_config=OnlineStoreConfig(
             catalog_name=CATALOG, schema_name=SCHEMA, table_name_prefix="fv_online", online_store_name=ONLINE_STORE
         ),
@@ -299,7 +385,7 @@ spark.sql(f"""
   INSERT INTO {RAW_TRANSACTIONS}
   VALUES (concat('live-sim-', uuid()), {sample.customer_id}, {sample.merchant_id},
           round(rand() * 195 + 5, 2), '{sample.txn_country}',
-          CASE WHEN rand() < 0.3 THEN 'online' ELSE 'card' END, current_timestamp(), 0)
+          CASE WHEN rand() < 0.3 THEN 'online' ELSE 'pos' END, current_timestamp(), 0)
 """)
 print(f"Inserted 1 transaction: customer {sample.customer_id} at merchant {sample.merchant_id}")
 
@@ -307,8 +393,6 @@ print(f"Inserted 1 transaction: customer {sample.customer_id} at merchant {sampl
 
 # DBTITLE 1,Inspect online store tables
 # Give the streaming pipeline ~30s to process the new commit, then look at the online store.
-import time
-
 time.sleep(30)
 
 for r in spark.sql(f"""
@@ -334,8 +418,10 @@ for r in spark.sql(f"""
 # MAGIC supports only bounded `RollingWindow`s. A Kafka `StreamSource` gives sub-second updates.
 # MAGIC
 # MAGIC ### Serving Feature Views
-# MAGIC - Model Serving: serve `fraud_model_fv` exactly as in notebook 08. Features are looked up
-# MAGIC   automatically from the materialized online tables.
-# MAGIC - Feature Serving: `fe.create_feature_spec(name=..., features=[fe.get_feature(full_name=...)])`, then
-# MAGIC   `fe.create_feature_serving_endpoint(...)`. A spec built from Feature Views cannot also contain
-# MAGIC   `FeatureLookup`/`FeatureFunction`.
+# MAGIC - Batch: notebook 06 with widget `model_path=B` (`fe.score_batch` computes the aggregations
+# MAGIC   point-in-time from the source, takes `amount` from the DataFrame and runs the UDFs).
+# MAGIC - Model Serving: notebook 08 with `model_path=B`. Per request the endpoint reads the aggregations
+# MAGIC   from the materialized online tables (`fv_online*`), takes `amount` from the payload and runs the
+# MAGIC   UC UDFs. The payload must contain `customer_id`, `merchant_id`, `event_timestamp` and `amount`.
+# MAGIC - Feature Serving: notebook 08 builds `fraud_features_spec_fv` from these Feature Views. A spec built
+# MAGIC   from Feature Views cannot also contain `FeatureLookup`/`FeatureFunction`.

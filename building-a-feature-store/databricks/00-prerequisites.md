@@ -19,7 +19,7 @@ Without Unity Catalog you'd be on the Workspace Feature Store, which is deprecat
 | Notebook | Minimum |
 |---|---|
 | 02 feature tables | DBR 13.3 LTS ML (time-series keys); 16.4 LTS ML recommended |
-| 03 Feature Views | DBR 17.0 ML or serverless; `databricks-feature-engineering>=0.16.0` |
+| 03 Feature Views | DBR 17.0 ML or serverless (environment version 6+); `databricks-feature-engineering>=0.18.0` (`FeatureViewSource`; `CustomUDF` + `RequestSource` needs 0.17.0) |
 | 04 on-demand functions | DBR 13.3 LTS ML |
 | 07 online store | DBR 16.4 LTS ML or serverless; `databricks-feature-engineering>=0.13.0` |
 | 08 Feature Serving | DBR 14.2 ML; `databricks-sdk` |

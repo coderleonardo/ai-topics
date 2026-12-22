@@ -3,6 +3,10 @@
 # MAGIC # 99 · Cleanup: delete everything the tutorial created
 # MAGIC Order matters: endpoints → online tables → online store → monitors → schema.
 # MAGIC Set `confirm` to `yes` to run.
+# MAGIC
+# MAGIC Path B (notebook 03): `materialize_features(trigger=StreamingMode())` started a continuous pipeline
+# MAGIC that bills until stopped. Note: the docs we read don't show an API to delete a materialization, so
+# MAGIC stop it first in **Jobs & Pipelines** (the pipeline that writes the `fv_online*` tables), then run this notebook.
 
 # COMMAND ----------
 
@@ -28,12 +32,16 @@ for ep in (MODEL_ENDPOINT, FEATURE_ENDPOINT):
         print(ep, e)
 
 # The docs call delete_online_table the only recommended way: DROP TABLE leaves storage behind.
-for table in FEATURE_TABLES:
+# Path A: <table>_online (publish_table). Path B: fv_online* (materialize_features).
+fv_online = [f"{FQ}.{r.table_name}" for r in spark.sql(f"""
+    SELECT table_name FROM {CATALOG}.information_schema.tables
+    WHERE table_schema = '{SCHEMA}' AND table_name LIKE 'fv_online%'""").collect()]
+for online_table in [f"{t}_online" for t in FEATURE_TABLES] + fv_online:
     try:
-        w.feature_store.delete_online_table(online_table_name=f"{table}_online")
-        print("deleted online table", f"{table}_online")
+        w.feature_store.delete_online_table(online_table_name=online_table)
+        print("deleted online table", online_table)
     except Exception as e:
-        print(table, e)
+        print(online_table, e)
 
 try:
     fe.delete_online_store(name=ONLINE_STORE)

@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 00 · Configuration (shared by every notebook via `%run ./00_config`)
 # MAGIC
@@ -17,6 +21,10 @@ CATALOG = dbutils.widgets.get("catalog")
 SCHEMA = dbutils.widgets.get("schema")
 ONLINE_STORE = dbutils.widgets.get("online_store")
 FQ = f"{CATALOG}.{SCHEMA}"
+
+print(FQ)
+
+# COMMAND ----------
 
 # Raw (source) tables
 RAW_TRANSACTIONS = f"{FQ}.raw_transactions"

@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 01 · Setup: catalog, schema and source data  *(Framework phases 1–2)*
 # MAGIC
@@ -25,6 +29,10 @@
 # MAGIC %md ## 1. Create catalog and schema
 # MAGIC You need `CREATE CATALOG` on the metastore (or ask an admin to create it and grant you
 # MAGIC `USE CATALOG`, `CREATE SCHEMA`). If you can't create catalogs, set the widget to an existing one.
+
+# COMMAND ----------
+
+print(CATALOG, FQ)
 
 # COMMAND ----------
 

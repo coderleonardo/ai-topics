@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 04 · On-demand features as Unity Catalog Python functions  *(Framework phase 5)*
 # MAGIC
@@ -22,6 +26,10 @@
 # COMMAND ----------
 
 # MAGIC %run ./00_config
+
+# COMMAND ----------
+
+FN_AMOUNT_RATIO
 
 # COMMAND ----------
 

@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 06 · Batch scoring with automatic feature lookup  *(Framework phase 8, offline path)*
 # MAGIC
@@ -35,7 +39,22 @@ batch_df = spark.sql(f"""
   WHERE event_timestamp >= (SELECT max(event_timestamp) FROM {RAW_TRANSACTIONS}) - INTERVAL 1 DAY
 """)
 
-predictions = fe.score_batch(model_uri=f"models:/{MODEL_NAME}@champion", df=batch_df)
+# COMMAND ----------
+
+batch_df.display()
+
+# COMMAND ----------
+
+model_uri = f"models:/{FQ}.fraud_model_fv/3"
+predictions = fe.score_batch(model_uri=model_uri, df=batch_df)
+
+# COMMAND ----------
+
+predictions.display()
+
+# COMMAND ----------
+
+# predictions = fe.score_batch(model_uri=f"models:/{MODEL_NAME}@champion", df=batch_df)
 predictions = predictions.withColumn("scored_at", F.current_timestamp())
 display(predictions.select("transaction_id", "customer_id", "amount", "txn_country", "prediction").limit(20))
 
@@ -45,6 +64,10 @@ display(predictions.select("transaction_id", "customer_id", "amount", "txn_count
 # MAGIC `prediction` holds the model output. With the sklearn flavor that is the class label (0/1).
 # MAGIC For probabilities, wrap the model in an `mlflow.pyfunc.PythonModel` that returns
 # MAGIC `predict_proba[:, 1]` before calling `fe.log_model`.
+
+# COMMAND ----------
+
+PREDICTIONS_TABLE
 
 # COMMAND ----------
 

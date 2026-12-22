@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # 03 · Path B: Feature Views (declarative features)  *(Framework phases 5–7)*
 # MAGIC
@@ -64,6 +68,10 @@ from databricks.feature_engineering.entities import (
 
 fe = FeatureEngineeringClient()
 txn_source = DeltaTableSource(catalog_name=CATALOG, schema_name=SCHEMA, table_name="raw_transactions")
+
+# COMMAND ----------
+
+txn_source
 
 # COMMAND ----------
 
@@ -144,13 +152,28 @@ for f in customer_features + merchant_features:
 
 # COMMAND ----------
 
+print(LABEL)
+
+# COMMAND ----------
+
+for fr in registered:
+    print(fr)
+
+# COMMAND ----------
+
 labeled_df = spark.sql(f"""
   SELECT customer_id, merchant_id, event_timestamp, amount, {LABEL}
   FROM {RAW_TRANSACTIONS}
   WHERE event_timestamp >= (SELECT min(event_timestamp) FROM {RAW_TRANSACTIONS}) + INTERVAL {WARMUP_DAYS} DAYS
 """)
 
-training_set = fe.create_training_set(df=labeled_df, features=registered, label=LABEL)
+# COMMAND ----------
+
+display(labeled_df)
+
+# COMMAND ----------
+
+training_set = fe.create_training_set(df=labeled_df, features=registered, label=LABEL, exclude_columns=["customer_id", "merchant_id", "event_timestamp", "amount"])
 training_df = training_set.load_df()
 display(training_df.limit(10))
 
@@ -160,14 +183,33 @@ display(training_df.limit(10))
 
 # COMMAND ----------
 
+import pandas as pd
 import mlflow
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 mlflow.set_registry_uri("databricks-uc")
-pdf = training_df.toPandas().sort_values("event_timestamp")
-X = pdf.drop(columns=[LABEL, "customer_id", "merchant_id", "event_timestamp"])
+
+
+class OrderSafeHGB(HistGradientBoostingClassifier):
+    """Model Serving (Feature Views) feeds features in online-table order,
+    which differs from the training-set order. Reorder any DataFrame input
+    back to fit-time column order before predicting."""
+
+    def fit(self, X, y):
+        if hasattr(X, "columns"):
+            self._fit_columns = list(X.columns)
+        return super().fit(X, y)
+
+    def predict(self, X):
+        if isinstance(X, pd.DataFrame) and getattr(self, "_fit_columns", None):
+            X = X[self._fit_columns]
+        return super().predict(X)
+
+
+pdf = training_df.toPandas()  # .sort_values("event_timestamp")
+X = pdf.drop(columns=[LABEL])
 y = pdf[LABEL]
-model_fv = HistGradientBoostingClassifier(max_iter=300, learning_rate=0.05).fit(X, y)
+model_fv = OrderSafeHGB(max_iter=300, learning_rate=0.05).fit(X, y)
 
 with mlflow.start_run(run_name="fraud_model_feature_views"):
     fe.log_model(
@@ -180,28 +222,103 @@ with mlflow.start_run(run_name="fraud_model_feature_views"):
 
 # COMMAND ----------
 
-# MAGIC %md ## 5. Materialize offline + online  Note: verify signatures first
-# MAGIC Materialization makes Databricks run the pipelines on a schedule and keep the results in an
-# MAGIC offline Delta table and/or the online store (Lakebase). Requires the online store from
-# MAGIC notebook 07 (`fe.create_online_store`). Features from the same source should be
-# MAGIC materialized in one call.
+# MAGIC %md ## 5. Materialize online (streaming)
+# MAGIC Non-`Last` RollingWindow aggregations over a batch `DeltaTableSource` can only be materialized
+# MAGIC to the online store (Lakebase), and only continuously: `trigger=StreamingMode()` runs a
+# MAGIC micro-batch pipeline over the source's CDF (enabled in notebook 01), so aggregates update
+# MAGIC both when new events arrive and when old events age out of the window. No `offline_config` —
+# MAGIC `create_training_set` already computes point-in-time values directly from the source.
+# MAGIC Requires the online store from notebook 07 (`fe.create_online_store`). Features from the same
+# MAGIC source should be materialized in one call.
 
 # COMMAND ----------
 
-RUN_MATERIALIZATION = False  # flip after checking the API reference
+registered = fe.list_features(catalog_name=CATALOG, schema_name=SCHEMA)
+
+# COMMAND ----------
+
+print("Creating the online store")
+fe.create_online_store(
+    name=ONLINE_STORE,
+    capacity="CU_2",  # options: "CU_1", "CU_2", "CU_4", "CU_8"
+)
+
+# COMMAND ----------
+
+online_store = fe.get_online_store(name=ONLINE_STORE)
+
+# COMMAND ----------
+
+# Provisioning takes a few minutes; materialize_features needs state == "AVAILABLE"
+online_store = fe.get_online_store(name=ONLINE_STORE)
+while online_store.state.value != "AVAILABLE":
+    print(online_store.state, "… waiting")
+    time.sleep(10)
+    online_store = fe.get_online_store(name=ONLINE_STORE)
+
+# COMMAND ----------
+
+RUN_MATERIALIZATION = True  # flip to enable/disable materialization
 
 if RUN_MATERIALIZATION:
-    # Import path below is an assumption, so check the API reference.
-    from databricks.feature_engineering.entities import CronSchedule, OfflineStoreConfig, OnlineStoreConfig
+    # Streaming online-only materialization: batch DeltaTableSource + RollingWindow
+    # aggregations (Count/Sum/Avg/Std) can't be materialized on a cron trigger —
+    # only `Last` can. StreamingMode keeps the online tables continuously fresh
+    # (requires CDF on raw_transactions, enabled in notebook 01).
+    from databricks.feature_engineering.entities import OnlineStoreConfig, StreamingMode
 
     fe.materialize_features(
         features=registered,
-        offline_config=OfflineStoreConfig(catalog_name=CATALOG, schema_name=SCHEMA, table_name_prefix="fv_mat"),
         online_config=OnlineStoreConfig(
             catalog_name=CATALOG, schema_name=SCHEMA, table_name_prefix="fv_online", online_store_name=ONLINE_STORE
         ),
-        trigger=CronSchedule(quartz_cron_expression="0 15 0 * * ?", timezone_id="UTC"),
+        trigger=StreamingMode(),
     )
+
+# COMMAND ----------
+
+# DBTITLE 1,Simulate live traffic
+# MAGIC %md ### Simulate live traffic and watch the online store fill
+# MAGIC `StreamingMode` materialization starts at the source's **latest version** — the historical
+# MAGIC rows are never backfilled, so the online tables only fill as *new* transactions commit.
+# MAGIC Inject one transaction per run below, then inspect the online store: each entity keeps a
+# MAGIC single row with the latest aggregate (not history). Note `fv_merchant_fraud_rate_30d` stays
+# MAGIC empty for its first 7 days: its label-delayed window `[t−37d, t−7d)` only counts events once
+# MAGIC they are a week old.
+
+# COMMAND ----------
+
+# DBTITLE 1,Inject one new transaction
+# Inject one new transaction (random legit customer) — imitates live traffic.
+# The streaming pipeline picks up each commit through the source's change data feed.
+sample = spark.sql(
+    f"SELECT customer_id, merchant_id, txn_country FROM {RAW_TRANSACTIONS} WHERE is_fraud = 0 ORDER BY rand() LIMIT 1"
+).first()
+
+spark.sql(f"""
+  INSERT INTO {RAW_TRANSACTIONS}
+  VALUES (concat('live-sim-', uuid()), {sample.customer_id}, {sample.merchant_id},
+          round(rand() * 195 + 5, 2), '{sample.txn_country}',
+          CASE WHEN rand() < 0.3 THEN 'online' ELSE 'card' END, current_timestamp(), 0)
+""")
+print(f"Inserted 1 transaction: customer {sample.customer_id} at merchant {sample.merchant_id}")
+
+# COMMAND ----------
+
+# DBTITLE 1,Inspect online store tables
+# Give the streaming pipeline ~30s to process the new commit, then look at the online store.
+import time
+
+time.sleep(30)
+
+for r in spark.sql(f"""
+    SELECT table_name FROM {CATALOG}.information_schema.tables
+    WHERE table_schema = '{SCHEMA}' AND table_name LIKE 'fv_online%'
+""").collect():
+    t = r.table_name
+    n = spark.sql(f"SELECT COUNT(*) FROM {FQ}.{t}").first()[0]
+    print(f"\n--- {t}: {n} row(s) ---")
+    spark.sql(f"SELECT * FROM {FQ}.{t} ORDER BY commit_time DESC").show(5, truncate=False)
 
 # COMMAND ----------
 
